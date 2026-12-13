@@ -1,0 +1,17 @@
+# One instance per SDR:  systemctl enable --now airbandscan@56
+# Setup and settings: see "Several SDRs" in README.md.
+[Unit]
+Description=AirBandScan (%i)
+After=network.target
+
+[Service]
+User=airbandscan
+SupplementaryGroups=plugdev
+StateDirectory=airbandscan/%i
+WorkingDirectory=/var/lib/airbandscan/%i
+ExecStart=/usr/local/bin/airbandscan -c /var/lib/airbandscan/%i/airband.conf
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -100,6 +100,7 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     std::snprintf(b, sizeof(b), "%.3f", r.voicedFrac);   f << "voiced_frac=" << b << "\n";
     std::snprintf(b, sizeof(b), "%.2f", r.levelSpreadDb); f << "level_spread_db=" << b << "\n";
     std::snprintf(b, sizeof(b), "%.3f", r.modDepth);     f << "mod_depth=" << b << "\n";
+    f << "keep=" << (r.keep ? 1 : 0) << "\n";
     f << "reason=" << r.reason << "\n";
     return (bool)f;
 }
@@ -142,9 +143,11 @@ void RecordingStore::load()
         r.levelSpreadDb = num("level_spread_db");
         r.modDepth = num("mod_depth");
         r.reason = kv["reason"];
+        r.keep = kv["keep"] == "1";
         fs::path base = it->path().parent_path() / r.id;
         r.hasMp3 = fs::exists(base.string() + ".mp3");
         r.hasSpg = fs::exists(base.string() + ".spg");
+        r.bytes = sizeOnDisk(r.id);
         items_.push_back(std::move(r));
     }
     std::sort(items_.begin(), items_.end(),
@@ -159,7 +162,9 @@ void RecordingStore::add(const RecordingInfo& r)
     writeMeta(r);
     auto pos = std::find_if(items_.begin(), items_.end(),
                             [&](const RecordingInfo& x) { return x.startMs <= r.startMs; });
-    items_.insert(pos, r);
+    RecordingInfo stored = r;
+    stored.bytes = sizeOnDisk(r.id);
+    items_.insert(pos, stored);
     ++version_;
 }
 
@@ -233,22 +238,79 @@ bool RecordingStore::ensureMp3(const std::string& id, int kbps, std::string& err
     if (!wavToMp3(wav, mp3, kbps, err)) return false;
     std::lock_guard<std::mutex> lk(mtx_);
     for (auto& r : items_)
-        if (r.id == id) r.hasMp3 = true;
+        if (r.id == id)
+        {
+            r.hasMp3 = true;
+            r.bytes = sizeOnDisk(id);
+        }
     ++version_;
     return true;
 }
 
-int RecordingStore::cleanup(int retentionDays)
+uint64_t RecordingStore::sizeOnDisk(const std::string& id) const
 {
-    if (retentionDays <= 0) return 0;
-    int64_t cutoff = nowMs() - (int64_t)retentionDays * 86400000LL;
+    uint64_t total = 0;
+    fs::path dir = fs::path(root_) / dayDir(id);
+    for (const char* ext : {".wav", ".mp3", ".spg", ".meta"})
+    {
+        std::error_code ec;
+        auto n = fs::file_size(dir / (id + ext), ec);
+        if (!ec) total += (uint64_t)n;
+    }
+    return total;
+}
+
+uint64_t RecordingStore::totalBytes() const
+{
     std::lock_guard<std::mutex> lk(mtx_);
-    std::vector<std::string> old;
+    uint64_t total = 0;
+    for (auto& r : items_) total += r.bytes;
+    return total;
+}
+
+bool RecordingStore::setKeep(const std::string& id, bool keep)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
     for (auto& r : items_)
-        if (r.startMs < cutoff) old.push_back(r.id);
-    for (auto& id : old) removeLocked(id);
-    if (!old.empty()) logWrite("[store] retention: removed %d old recordings", (int)old.size());
-    return (int)old.size();
+        if (r.id == id)
+        {
+            r.keep = keep;
+            writeMeta(r);
+            ++version_;
+            return true;
+        }
+    return false;
+}
+
+int RecordingStore::cleanup(int retentionDays, uint64_t maxBytes)
+{
+    if (retentionDays <= 0 && maxBytes == 0) return 0;
+    const int64_t cutoff = nowMs() - (int64_t)retentionDays * 86400000LL;
+    std::lock_guard<std::mutex> lk(mtx_);
+    uint64_t total = 0;
+    for (auto& r : items_) total += r.bytes;
+
+    // items_ is newest first, so walk it backwards: oldest go first.
+    std::vector<std::string> doomed;
+    int aged = 0;
+    for (auto it = items_.rbegin(); it != items_.rend(); ++it)
+    {
+        if (it->keep) continue;
+        const bool old = retentionDays > 0 && it->startMs < cutoff;
+        const bool over = maxBytes > 0 && total > maxBytes;
+        if (!old && !over) continue;
+        if (old) ++aged;
+        total -= it->bytes;
+        doomed.push_back(it->id);
+    }
+    for (auto& id : doomed) removeLocked(id);
+    if (maxBytes > 0 && total > maxBytes)
+        logWrite("[store] WARNING: recordings marked Keep alone exceed the size limit; "
+                 "new recordings will be deleted. Raise max_storage_gb or move kept files out.");
+    if (!doomed.empty())
+        logWrite("[store] rotation: removed %d recordings (%d by age, %d by size)",
+                 (int)doomed.size(), aged, (int)doomed.size() - aged);
+    return (int)doomed.size();
 }
 
 void RecordingStore::counts(int& voice, int& other)

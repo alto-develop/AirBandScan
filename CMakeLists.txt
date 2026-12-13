@@ -176,3 +176,9 @@ target_link_libraries(hop_test PRIVATE ${RTLSDR_LIBRARIES} Threads::Threads ${CM
 if(WIN32)
     target_link_libraries(hop_test PRIVATE ws2_32)
 endif()
+
+# Rotation, Keep flag and serial selection: ninja -C build store_test && ./build/store_test
+add_executable(store_test EXCLUDE_FROM_ALL
+    tests/store_test.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp src/util/log.cpp)
+target_include_directories(store_test PRIVATE src)
+target_link_libraries(store_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

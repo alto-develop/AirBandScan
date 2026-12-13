@@ -13,6 +13,15 @@ struct SdrDeviceInfo
     std::string serial;
 };
 
+// Index of the device with exactly this serial number, -1 when it is absent.
+// "31" must not match "00000031": cheap dongles often differ only by digits.
+inline int findDeviceBySerial(const std::vector<SdrDeviceInfo>& list, const std::string& serial)
+{
+    for (const auto& d : list)
+        if (d.serial == serial) return d.index;
+    return -1;
+}
+
 // Called from the SDR read thread with interleaved float IQ (I,Q pairs),
 // already converted to [-1,1] and DC-blocked.
 using SdrSampleCb = std::function<void(const float* iq, int nComplex)>;

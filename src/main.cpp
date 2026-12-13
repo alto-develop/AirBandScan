@@ -25,6 +25,8 @@ static std::atomic<bool> g_quit{false};
 
 static void onSignal(int) { g_quit = true; }
 
+static uint64_t gbToBytes(double gb) { return gb > 0 ? (uint64_t)(gb * 1e9) : 0; }
+
 static void usage()
 {
     std::printf(
@@ -100,7 +102,7 @@ int main(int argc, char** argv)
 
     app.store.setRoot(app.cfg.recordingsDir);
     app.store.load();
-    app.store.cleanup(app.cfg.retentionDays);
+    app.store.cleanup(app.cfg.retentionDays, gbToBytes(app.cfg.maxStorageGb));
     app.setStoreRoots(app.cfg);
 
     if (!app.http.start(app.cfg.httpBind, app.cfg.httpPort,
@@ -125,15 +127,18 @@ int main(int argc, char** argv)
     while (!g_quit)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        if (std::chrono::steady_clock::now() - lastCleanup > std::chrono::hours(1))
+        // Every minute: a size limit on a small disk cannot wait an hour.
+        if (std::chrono::steady_clock::now() - lastCleanup > std::chrono::minutes(1))
         {
             lastCleanup = std::chrono::steady_clock::now();
             int days;
+            double gb;
             {
                 std::lock_guard<std::mutex> lk(app.cfgMtx);
                 days = app.cfg.retentionDays;
+                gb = app.cfg.maxStorageGb;
             }
-            app.store.cleanup(days);
+            app.store.cleanup(days, gbToBytes(gb));
         }
     }
 

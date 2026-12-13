@@ -31,6 +31,8 @@ struct RecordingInfo
     std::string reason;
     bool    hasMp3 = false;
     bool    hasSpg = false;
+    bool    keep = false;     // protected from rotation and bulk delete
+    uint64_t bytes = 0;       // size of all files (not stored in .meta)
 };
 
 // Binary .spg header (little endian), followed by rows*cols uint8 cells,
@@ -77,16 +79,21 @@ public:
 
     bool remove(const std::string& id);
     bool setVoice(const std::string& id, bool voice);
+    bool setKeep(const std::string& id, bool keep);
     // Ensure the MP3 exists (encode from the WAV if needed).
     bool ensureMp3(const std::string& id, int kbps, std::string& err);
 
-    int  cleanup(int retentionDays); // returns number removed
+    // Removes unprotected recordings older than retentionDays, then the oldest
+    // ones until the total is within maxBytes. 0 disables either limit.
+    int  cleanup(int retentionDays, uint64_t maxBytes = 0); // returns number removed
+    uint64_t totalBytes() const;
     uint64_t version() const { return version_; }
     void counts(int& voice, int& other);
     std::vector<std::pair<double, int>> frequencies(int kind); // freq -> count
 
 private:
     bool writeMeta(const RecordingInfo& r);
+    uint64_t sizeOnDisk(const std::string& id) const;
     bool removeLocked(const std::string& id);
 
     mutable std::mutex mtx_;

@@ -37,7 +37,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"v\":" << (r.voice ? 1 : 0) << ",\"m\":" << (r.manual ? 1 : 0) << ",\"s\":" << fmt(r.score, 2)
       << ",\"vf\":" << fmt(r.voicedFrac, 2) << ",\"ls\":" << fmt(r.levelSpreadDb, 1)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
-      << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << "}";
+      << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0) << "}";
     return o.str();
 }
 
@@ -366,6 +366,7 @@ HttpResponse App::route(const HttpRequest& req)
         }
         o << "],\"drops\":" << s.drops << ",\"detections\":" << s.detections
           << ",\"fps\":" << fmt(s.framesPerSec, 1) << ",\"started\":" << s.startedMs
+          << ",\"storeBytes\":" << store.totalBytes()
           << ",\"voiceCount\":" << nv << ",\"otherCount\":" << no
           << ",\"storeVersion\":" << store.version()
           << ",\"runMode\":" << jsonEscape(runMode()) << ",\"satRunning\":" << (sat.running() ? 1 : 0)
@@ -518,7 +519,7 @@ HttpResponse App::route(const HttpRequest& req)
         return HttpResponse::json("{\"ok\":1}");
     }
 
-    // /api/rec/<id>/delete  /api/rec/<id>/voice?v=0|1
+    // /api/rec/<id>/delete  /api/rec/<id>/voice?v=0|1  /api/rec/<id>/keep?v=0|1
     if (p.rfind("/api/rec/", 0) == 0 && post)
     {
         std::string rest = p.substr(9);
@@ -527,6 +528,7 @@ HttpResponse App::route(const HttpRequest& req)
         std::string id = rest.substr(0, sl), act = rest.substr(sl + 1);
         bool ok = false;
         if (act == "delete") ok = store.remove(id);
+        else if (act == "keep") ok = store.setKeep(id, req.q("v", "1") == "1");
         else if (act == "voice") ok = store.setVoice(id, req.q("v", "1") == "1");
         else return HttpResponse::text(404, "not found");
         return HttpResponse::json(std::string("{\"ok\":") + (ok ? "1" : "0") + "}", ok ? 200 : 404);
@@ -543,7 +545,7 @@ HttpResponse App::route(const HttpRequest& req)
         int64_t before = std::atoll(req.q("before", "0").c_str());
         int n = 0;
         for (auto& r : items)
-            if (before == 0 || r.startMs < before) n += store.remove(r.id) ? 1 : 0;
+            if (!r.keep && (before == 0 || r.startMs < before)) n += store.remove(r.id) ? 1 : 0;
         return HttpResponse::json("{\"ok\":1,\"deleted\":" + std::to_string(n) + "}");
     }
 

@@ -98,6 +98,9 @@ public:
     static std::unique_ptr<SdrSource> createSource(const std::string& type);
     // address: rtl_tcp server / Pluto URI for the network sources.
     static std::vector<SdrDeviceInfo> listDevices(const std::string& type, const std::string& address = "");
+    // Device index to open: cfg.deviceSerial when set, else cfg.deviceIndex.
+    // -1 with err filled when the serial is not connected.
+    static int resolveDevice(const Config& cfg, SdrSource& src, std::string& err);
     static std::vector<Window> splitWindows(const std::vector<FreqRange>& ranges, double fs);
 
 private:

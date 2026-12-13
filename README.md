@@ -294,6 +294,25 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
 
 > ⚠️ The web interface has no login. Keep it on your home network, or set **Listen address** to `127.0.0.1`.
 
+## Several SDRs
+
+One process drives one SDR, so run one instance per dongle. Each instance needs its own
+`device_serial`, `http_port` and recordings folder. `max_storage_gb` applies to each instance
+separately, so the limits together must fit on the disk.
+
+```
+sudo useradd -r -G plugdev airbandscan
+sudo cmake --install build
+sudo cp scripts/airbandscan@.service /etc/systemd/system/
+sudo install -d -o airbandscan /var/lib/airbandscan/56
+printf 'device_serial = 00000056\nhttp_port = 8081\nmax_storage_gb = 5\n' |
+  sudo -u airbandscan tee /var/lib/airbandscan/56/airband.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now airbandscan@56
+```
+
+Recordings marked **Keep** in the web UI are skipped by rotation and by bulk delete.
+
 ## Testing without an SDR
 
 ```bash

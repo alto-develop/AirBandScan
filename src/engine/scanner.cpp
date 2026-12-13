@@ -79,6 +79,17 @@ std::unique_ptr<SdrSource> Scanner::createSource(const std::string& type)
     return makeSource(type);
 }
 
+int Scanner::resolveDevice(const Config& cfg, SdrSource& src, std::string& err)
+{
+    // Network and file sources have no USB serial.
+    if (cfg.deviceSerial.empty() || cfg.device == "rtltcp" || cfg.device == "pluto" || cfg.device == "wav")
+        return cfg.deviceIndex;
+    int index = findDeviceBySerial(src.listDevices(), cfg.deviceSerial);
+    if (index < 0)
+        err = "no " + cfg.device + " device with serial '" + cfg.deviceSerial + "'";
+    return index;
+}
+
 std::vector<SdrDeviceInfo> Scanner::listDevices(const std::string& type, const std::string& address)
 {
     auto s = makeSource(type);
@@ -150,7 +161,8 @@ bool Scanner::start(const Config& cfg, std::string& err)
     }
     drops_ = 0;
     quit_ = false;
-    if (!src_->start(cfg.deviceIndex, [this](const float* iq, int n) { onSamples(iq, n); }, err))
+    const int index = resolveDevice(cfg, *src_, err);
+    if (index < 0 || !src_->start(index, [this](const float* iq, int n) { onSamples(iq, n); }, err))
     {
         logWrite("[scan] start failed: %s", err.c_str());
         src_.reset();

@@ -9,6 +9,8 @@ modulation = am
 # device: rtlsdr | rtltcp | airspy | airspyhf | sdrplay | hackrf | pluto | wav
 device = rtlsdr
 device_index = 0
+# Serial number of the SDR; when set it is used instead of device_index.
+device_serial =
 dwell_ms = 500
 gain_db = 40
 http_bind = 0.0.0.0
@@ -29,6 +31,8 @@ preroll_ms = 300
 ranges = 118-137
 recordings_dir = recordings
 retention_days = 0
+# Size limit for recordings in GB (0 = none); the oldest are deleted first.
+max_storage_gb = 0
 # What runs (and starts at launch): scanner (airband) | satellite (SSTV / Meteor LRPT)
 run_mode = scanner
 # Satellite receiver: sat_mode sstv | lrpt; ISS SSTV 145.8, Meteor-M LRPT 137.9 (or 137.1)

@@ -19,6 +19,7 @@ struct Config
     // ---- SDR device ----
     std::string device = "rtlsdr"; // rtlsdr | rtltcp | airspy | airspyhf | sdrplay | hackrf | pluto | wav
     int    deviceIndex = 0;
+    std::string deviceSerial;      // non-empty: pick the SDR by serial, not index
     double sampleRate = 2.4e6;
     double gainDb = 40.0;          // < 0 = automatic gain
     double ppm = 0.0;
@@ -59,6 +60,7 @@ struct Config
     int    mp3Bitrate = 32;  // kbps (8 kHz mono -> MPEG-2.5)
     bool   keepOther = true; // keep audio + spectrogram of non-voice signals
     int    retentionDays = 0; // 0 = keep forever
+    double maxStorageGb = 0.0;     // 0 = no limit; oldest recordings go first
 
     // ---- Satellites (SSTV / Meteor-M LRPT; the SDR is used by one or the other) ----
     std::string runMode = "scanner";  // scanner | satellite: what runs (and autostarts)

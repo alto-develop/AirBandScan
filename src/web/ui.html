@@ -314,6 +314,8 @@ canvas.const{display:block;width:100%;aspect-ratio:1;background:var(--spec-bg);b
           <label class="field dev-pluto"><span>Pluto address</span><input type="text" name="pluto_uri" id="fPluto" list="plutoList" class="mono" placeholder="automatic"></label>
           <div class="field dev-pluto"><span></span><span class="hint"><button type="button" class="btn sm" id="plutoDetect">Detect</button><datalist id="plutoList"></datalist> <span class="mono">ip:192.168.2.1</span>, <span class="mono">ip:pluto.local</span> (Ethernet / USB network) or <span class="mono">usb:1.4.5</span>. Empty = automatic. The airband needs the AD9364 range enabled (see README).</span></div>
           <label class="field dev-idx"><span>Device</span><span class="inline"><select name="device_index" id="fIndex"><option value="0">#0</option></select><button type="button" class="btn sm" id="detectBtn">Detect</button></span></label>
+          <label class="field dev-idx"><span>Serial number</span><input type="text" name="device_serial" id="fSerial" list="serialList" class="mono" placeholder="empty = use Device above"></label>
+          <div class="field dev-idx"><span></span><span class="hint">Set this when several SDRs are connected: the index can change after a reboot. Press Detect to list serials.<datalist id="serialList"></datalist></span></div>
           <label class="field dev-hw"><span>Sample rate (S/s)</span><select name="sample_rate" id="fRate"></select></label>
           <label class="field dev-hw"><span>Gain (dB)</span><span class="inline"><input type="number" name="gain_db" step="0.1" min="-1" max="100" style="width:110px"><span class="msg" id="gainHint">-1 = automatic</span></span></label>
           <label class="field dev-hw"><span>Frequency correction (ppm)</span><input type="number" name="ppm" step="0.1"></label>
@@ -348,7 +350,8 @@ canvas.const{display:block;width:100%;aspect-ratio:1;background:var(--spec-bg);b
           <label class="field"><span>MP3 bitrate</span><select name="mp3_bitrate"><option>16</option><option>24</option><option>32</option><option>48</option><option>64</option></select></label>
           <label class="field"><span>Keep non-voice signals</span><span><input type="checkbox" name="keep_other"></span></label>
           <label class="field"><span>Delete after (days)</span><input type="number" name="retention_days" min="0" step="1"></label>
-          <div class="field"><span></span><span class="hint">0 keeps recordings forever.</span></div>
+          <label class="field"><span>Size limit (GB)</span><input type="number" name="max_storage_gb" min="0" step="any"></label>
+          <div class="field"><span></span><span class="hint">0 = no limit. Over the limit the oldest recordings are deleted. Recordings marked Keep are never deleted automatically.</span></div>
         </div></div>
 
         <div class="panel"><div class="phead"><h2>Web interface</h2></div><div class="pbody">
@@ -545,12 +548,14 @@ async function loadVoice(reset) {
         <span class="tag" title="${esc(r.r)}">${r.m ? "manual" : "score " + r.s.toFixed(2)}</span>
         <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
         <a class="btn sm" href="/rec/${r.id}.wav?dl=1" title="Download WAV">${ICON.dl}WAV</a>
+        <button class="btn sm" data-act="keep" title="Protect from rotation and bulk delete">${r.k ? "★ Kept" : "☆ Keep"}</button>
         <button class="btn sm" data-act="notvoice" title="Move to 'not decoded'">Not voice</button>
         <button class="btn sm danger" data-act="del" title="Delete">${ICON.del}</button>
       </div>`;
     row.querySelector(".play").onclick = () => playRec(r.id);
     const wv = row.querySelector(".wave");
     wv.onclick = e => { const b = wv.getBoundingClientRect(); seek(r.id, (e.clientX - b.left) / b.width); };
+    row.querySelector('[data-act="keep"]').onclick = async () => { await post(`/api/rec/${r.id}/keep?v=${r.k ? 0 : 1}`); pollStatus(); };
     row.querySelector('[data-act="notvoice"]').onclick = async () => { await post(`/api/rec/${r.id}/voice?v=0`); toast("Moved to not decoded"); pollStatus(); };
     row.querySelector('[data-act="del"]').onclick = async () => { if (!confirm("Delete this recording?")) return; if (playingId === r.id) { player.pause(); playingId = null; } await post(`/api/rec/${r.id}/delete`); pollStatus(); };
     list.append(row);
@@ -589,15 +594,17 @@ async function loadOther(reset) {
           <span class="acts">
             <button class="play" style="width:30px;height:30px" title="Listen">${ICON.play}</button>
             <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
-            <button class="btn sm" data-act="voice" title="Move to voice recordings">It's voice</button>
+            <button class="btn sm" data-act="keep" title="Protect from rotation and bulk delete">${r.k ? "★ Kept" : "☆ Keep"}</button>
+        <button class="btn sm" data-act="voice" title="Move to voice recordings">It's voice</button>
             <button class="btn sm danger" data-act="del" title="Delete">${ICON.del}</button>
           </span></div>
       </div>`;
     c.querySelector(".play").onclick = () => playRec(r.id);
     const sp = c.querySelector(".spg");
     sp.onclick = e => { const b = sp.getBoundingClientRect(); seek(r.id, (e.clientX - b.left) / b.width); };
+    c.querySelector('[data-act="keep"]').onclick = async () => { await post(`/api/rec/${r.id}/keep?v=${r.k ? 0 : 1}`); pollStatus(); };
     c.querySelector('[data-act="voice"]').onclick = async () => { await post(`/api/rec/${r.id}/voice?v=1`); toast("Moved to voice recordings"); pollStatus(); };
-    c.querySelector('[data-act="del"]').onclick = async () => { if (playingId === r.id) { player.pause(); playingId = null; } await post(`/api/rec/${r.id}/delete`); pollStatus(); };
+    c.querySelector('[data-act="del"]').onclick = async () => { if (r.k && !confirm("This recording is marked Keep. Delete it?")) return; if (playingId === r.id) { player.pause(); playingId = null; } await post(`/api/rec/${r.id}/delete`); pollStatus(); };
     list.append(c); // must be in the DOM before drawing (canvas is sized from layout)
     drawSpg(r.id, sp.querySelector("canvas"), sp.querySelector(".ax"));
   }
@@ -771,7 +778,8 @@ $("#fMod").onchange = () => { const bw = $("#cfgForm").elements.channel_bw_khz, 
 $("#fThr").oninput = () => $("#fThrV").textContent = (+$("#fThr").value).toFixed(2);
 $("#detectBtn").onclick = async () => { const list = await api("/api/devices?type=" + $("#fDevice").value), s = $("#fIndex");
   if (!list.length) { toast("No devices found"); return; }
-  s.innerHTML = list.map(x => `<option value="${x.index}">#${x.index} ${esc(x.name)}${x.serial ? " (" + esc(x.serial) + ")" : ""}</option>`).join(""); toast(list.length + " device(s) found"); };
+  s.innerHTML = list.map(x => `<option value="${x.index}">#${x.index} ${esc(x.name)}${x.serial ? " (" + esc(x.serial) + ")" : ""}</option>`).join(""); $("#serialList").innerHTML = list.filter(x => x.serial).map(x => `<option value="${esc(x.serial)}">${esc(x.name)}</option>`).join("");
+  toast(list.length + " device(s) found"); };
 $("#plutoDetect").onclick = async () => { toast("Searching for PlutoSDR…"); const list = await api("/api/devices?type=pluto");
   $("#plutoList").innerHTML = list.map(x => `<option value="${esc(x.serial)}">${esc(x.name)}</option>`).join("");
   if (!list.length) { toast("No Pluto found on USB / mDNS: type its IP, e.g. ip:192.168.2.1"); return; }

@@ -101,6 +101,7 @@ std::map<std::string, std::string> Config::toMap() const
     std::map<std::string, std::string> m;
     m["device"] = device;
     m["device_index"] = std::to_string(deviceIndex);
+    m["device_serial"] = deviceSerial;
     m["sample_rate"] = num(sampleRate, 0);
     m["gain_db"] = num(gainDb, 1);
     m["ppm"] = num(ppm, 1);
@@ -128,6 +129,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["mp3_bitrate"] = std::to_string(mp3Bitrate);
     m["keep_other"] = keepOther ? "1" : "0";
     m["retention_days"] = std::to_string(retentionDays);
+    m["max_storage_gb"] = num(maxStorageGb, 3);
     m["run_mode"] = runMode;
     m["sat_mode"] = satMode;
     m["sat_freq_mhz"] = num(satFreqHz / 1e6, 6);
@@ -169,6 +171,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             c.device = v;
         }
         else if (key == "device_index") { if (!needNum(0, 64)) return false; c.deviceIndex = (int)d; }
+        else if (key == "device_serial") c.deviceSerial = v;
         else if (key == "sample_rate") { if (!needNum(2.0e5, 2.0e7)) return false; c.sampleRate = d; }
         else if (key == "gain_db") { if (!needNum(-1, 100)) return false; c.gainDb = d; }
         else if (key == "ppm") { if (!needNum(-200, 200)) return false; c.ppm = d; }
@@ -232,6 +235,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "mp3_bitrate") { if (!needNum(8, 64)) return false; c.mp3Bitrate = (int)d; }
         else if (key == "keep_other") c.keepOther = toBool(v);
         else if (key == "retention_days") { if (!needNum(0, 3650)) return false; c.retentionDays = (int)d; }
+        else if (key == "max_storage_gb") { if (!needNum(0, 1000000)) return false; c.maxStorageGb = d; }
         else if (key == "run_mode")
         {
             if (v != "scanner" && v != "satellite") { err = "run_mode: expected scanner or satellite"; return false; }

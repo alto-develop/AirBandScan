@@ -104,6 +104,7 @@ int main(int argc, char** argv)
     app.store.load();
     app.store.cleanup(app.cfg.retentionDays, gbToBytes(app.cfg.maxStorageGb));
     app.setStoreRoots(app.cfg);
+    app.applyLists(app.cfg);
 
     if (!app.http.start(app.cfg.httpBind, app.cfg.httpPort,
                         [&app](const HttpRequest& r) { return app.route(r); }, err))
@@ -124,9 +125,15 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, onSignal);
 
     auto lastCleanup = std::chrono::steady_clock::now();
+    auto lastLists = lastCleanup;
     while (!g_quit)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        if (std::chrono::steady_clock::now() - lastLists > std::chrono::seconds(2))
+        {
+            lastLists = std::chrono::steady_clock::now();
+            app.registry.reloadIfChanged();
+        }
         // Every minute: a size limit on a small disk cannot wait an hour.
         if (std::chrono::steady_clock::now() - lastCleanup > std::chrono::minutes(1))
         {

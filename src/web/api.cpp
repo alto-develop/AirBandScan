@@ -37,7 +37,8 @@ std::string recJson(const RecordingInfo& r)
       << ",\"v\":" << (r.voice ? 1 : 0) << ",\"m\":" << (r.manual ? 1 : 0) << ",\"s\":" << fmt(r.score, 2)
       << ",\"vf\":" << fmt(r.voicedFrac, 2) << ",\"ls\":" << fmt(r.levelSpreadDb, 1)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
-      << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0) << "}";
+      << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
+      << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
 
@@ -56,6 +57,7 @@ int kindOf(const std::string& k)
 {
     if (k == "voice") return 1;
     if (k == "other") return 2;
+    if (k == "review") return 3;
     return 0;
 }
 
@@ -102,6 +104,14 @@ bool App::startActive(std::string& err)
     return mode == "satellite" ? startSat(err) : startScanner(err);
 }
 
+void App::applyLists(const Config& c)
+{
+    registry.setDir(c.listsDir);
+    registry.setActive(c.activeLists);
+    std::string e;
+    if (!registry.reload(e)) logWrite("[lists] %s", e.c_str());
+}
+
 bool App::startScanner(std::string& err)
 {
     std::lock_guard<std::mutex> lk(ctlMtx);
@@ -113,6 +123,7 @@ bool App::startScanner(std::string& err)
     sat.stop();
     store.setRoot(c.recordingsDir);
     setStoreRoots(c);
+    applyLists(c);
     return scanner.start(c, err);
 }
 
@@ -342,8 +353,8 @@ HttpResponse App::route(const HttpRequest& req)
     if (p == "/api/status")
     {
         Scanner::Status s = scanner.status();
-        int nv = 0, no = 0;
-        store.counts(nv, no);
+        int nv = 0, no = 0, nr = 0;
+        store.counts(nv, no, nr);
         std::ostringstream o;
         o << "{\"version\":" << jsonEscape(AIRBANDSCAN_VERSION)
           << ",\"running\":" << (s.running ? 1 : 0) << ",\"error\":" << jsonEscape(s.error)
@@ -367,7 +378,7 @@ HttpResponse App::route(const HttpRequest& req)
         o << "],\"drops\":" << s.drops << ",\"detections\":" << s.detections
           << ",\"fps\":" << fmt(s.framesPerSec, 1) << ",\"started\":" << s.startedMs
           << ",\"storeBytes\":" << store.totalBytes()
-          << ",\"voiceCount\":" << nv << ",\"otherCount\":" << no
+          << ",\"voiceCount\":" << nv << ",\"otherCount\":" << no << ",\"reviewCount\":" << nr
           << ",\"storeVersion\":" << store.version()
           << ",\"runMode\":" << jsonEscape(runMode()) << ",\"satRunning\":" << (sat.running() ? 1 : 0)
           << ",\"imageCount\":" << images.count() << ",\"imagesVersion\":" << images.version()
@@ -415,6 +426,8 @@ HttpResponse App::route(const HttpRequest& req)
         q.offset = std::max(0, std::atoi(req.q("offset", "0").c_str()));
         q.limit = std::clamp(std::atoi(req.q("limit", "50").c_str()), 1, 1000);
         q.freqHz = std::atof(req.q("freq", "0").c_str()) * 1e6;
+        q.day = req.q("day", "");
+        q.sort = req.q("sort", "") == "score" ? 1 : 0;
         int total = 0;
         auto items = store.list(q, total);
         std::ostringstream o;
@@ -440,6 +453,134 @@ HttpResponse App::route(const HttpRequest& req)
         }
         o << ']';
         return HttpResponse::json(o.str());
+    }
+
+    if (p == "/api/days")
+    {
+        auto d = store.days(kindOf(req.q("kind", "voice")));
+        std::ostringstream o;
+        o << '[';
+        for (size_t i = 0; i < d.size(); ++i)
+        {
+            if (i) o << ',';
+            o << "{\"d\":" << jsonEscape(d[i].first) << ",\"n\":" << d[i].second << '}';
+        }
+        o << ']';
+        return HttpResponse::json(o.str());
+    }
+
+    // One row per frequency: what was heard, and the rule that applies.
+    if (p == "/api/freqtable")
+    {
+        auto tab = store.freqTable();
+        auto ents = registry.entries();
+        std::ostringstream o;
+        o << '[';
+        std::vector<bool> used(ents.size(), false);
+        bool first = true;
+        auto row = [&](double f, const RecordingStore::FreqStat* s, const FreqEntry* e)
+        {
+            if (!first) o << ',';
+            first = false;
+            int n = s ? s->voice + s->doubtful + s->other : 0;
+            double avg = n ? s->scoreSum / n : 0.0;
+            std::string hint;
+            if (!e || e->rule == "auto")
+            {
+                if (s && s->other >= 5 && s->voice == 0 && s->doubtful == 0 && avg < 0.2) hint = "interference";
+                else if (s && s->voice + s->doubtful >= 3 && avg > 0.4) hint = "voice";
+            }
+            o << "{\"f\":" << fmt(f, 0) << ",\"n\":" << n
+              << ",\"voice\":" << (s ? s->voice : 0) << ",\"doubtful\":" << (s ? s->doubtful : 0)
+              << ",\"other\":" << (s ? s->other : 0) << ",\"dur\":" << (s ? s->durationMs : 0)
+              << ",\"avg\":" << fmt(avg, 2) << ",\"last\":" << (s ? s->lastMs : 0)
+              << ",\"kept\":" << (s ? s->kept : 0)
+              << ",\"rule\":" << jsonEscape(e ? e->rule : "") << ",\"list\":" << jsonEscape(e ? e->list : "")
+              << ",\"label\":" << jsonEscape(e ? e->label : "") << ",\"hint\":" << jsonEscape(hint) << '}';
+        };
+        for (auto& s : tab)
+        {
+            const FreqEntry* e = nullptr;
+            double best = kFreqMatchHz + 1;
+            for (size_t i = 0; i < ents.size(); ++i)
+            {
+                double d = std::fabs(ents[i].freqHz - s.freqHz);
+                if (d <= kFreqMatchHz && d < best) { best = d; e = &ents[i]; }
+            }
+            if (e)
+                for (size_t i = 0; i < ents.size(); ++i)
+                    if (&ents[i] == e) used[i] = true;
+            row(s.freqHz, &s, e);
+        }
+        for (size_t i = 0; i < ents.size(); ++i)   // listed, nothing recorded yet
+            if (!used[i]) row(ents[i].freqHz, nullptr, &ents[i]);
+        o << ']';
+        return HttpResponse::json(o.str());
+    }
+
+    // POST /api/freq/rule?f=<MHz>&rule=voice|ignore|auto[&label=][&purge=1]
+    if (p == "/api/freq/rule" && post)
+    {
+        double hz = std::atof(req.q("f", "0").c_str()) * 1e6;
+        std::string rule = req.q("rule", ""), err;
+        if (hz <= 0) return HttpResponse::json("{\"ok\":0,\"error\":\"f missing\"}", 400);
+        if (!registry.setRule(hz, rule, req.q("label", ""), err))
+            return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+        int changed = 0;
+        if (rule == "voice") changed = store.markVoiceByFreq(hz, kFreqMatchHz);
+        else if (rule == "ignore" && req.q("purge", "0") == "1") changed = store.removeByFreq(hz, kFreqMatchHz, 0);
+        return HttpResponse::json("{\"ok\":1,\"changed\":" + std::to_string(changed) + "}");
+    }
+
+    // POST /api/freq/delete?f=<MHz>[&kind=voice|other|review]: kept ones stay.
+    if (p == "/api/freq/delete" && post)
+    {
+        double hz = std::atof(req.q("f", "0").c_str()) * 1e6;
+        if (hz <= 0) return HttpResponse::json("{\"ok\":0,\"error\":\"f missing\"}", 400);
+        int n = store.removeByFreq(hz, kFreqMatchHz, kindOf(req.q("kind", "")));
+        return HttpResponse::json("{\"ok\":1,\"deleted\":" + std::to_string(n) + "}");
+    }
+
+    if (p == "/api/lists")
+    {
+        auto ls = registry.lists();
+        std::ostringstream o;
+        o << '[';
+        for (size_t i = 0; i < ls.size(); ++i)
+        {
+            if (i) o << ',';
+            o << "{\"name\":" << jsonEscape(ls[i].name) << ",\"n\":" << ls[i].count
+              << ",\"active\":" << (ls[i].active ? 1 : 0) << '}';
+        }
+        o << ']';
+        return HttpResponse::json(o.str());
+    }
+
+    // GET /api/list/<name>.csv   POST /api/list/<name> (body = CSV)   POST /api/list/<name>/delete
+    if (p.rfind("/api/list/", 0) == 0)
+    {
+        std::string name = p.substr(10), err;
+        if (post && name.size() > 7 && name.compare(name.size() - 7, 7, "/delete") == 0)
+        {
+            name.resize(name.size() - 7);
+            if (!registry.removeList(name, err))
+                return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+            return HttpResponse::json("{\"ok\":1}");
+        }
+        if (post)
+        {
+            if (!registry.importCsv(name, req.body, err))
+                return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+            return HttpResponse::json("{\"ok\":1}");
+        }
+        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".csv") == 0) name.resize(name.size() - 4);
+        std::string csv;
+        if (!registry.exportCsv(name, csv)) return HttpResponse::text(404, "not found");
+        HttpResponse r;
+        r.contentType = "text/csv; charset=utf-8";
+        r.body = csv;
+        r.downloadName = name + ".csv";
+        return r;
     }
 
     if (p == "/api/config")

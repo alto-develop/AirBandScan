@@ -1,6 +1,7 @@
 // Range-hopping integration test: three windows, one transmission in each,
 // all of which must be found and recorded while the scanner hops.
 #include "engine/scanner.h"
+#include "engine/freq_registry.h"
 #include "sim_source.h"
 #include "util/log.h"
 
@@ -25,7 +26,8 @@ int main()
     c.mp3Auto = false;
     RecordingStore store;
     store.setRoot(c.recordingsDir);
-    Scanner sc(store);
+    FreqRegistry reg;
+    Scanner sc(store, reg);
     if (!sc.start(c, err)) { std::printf("start failed: %s\n", err.c_str()); return 1; }
     for (int i = 0; i < 25; ++i)
     {
@@ -47,5 +49,61 @@ int main()
         for (auto& r : items)
             if (std::fabs(r.freqHz - f) < 1000) { ++ok; std::printf("found %.4f MHz %d ms\n", r.freqHz / 1e6, r.durationMs); break; }
     std::printf("%d/3 transmissions recorded, %d total -> %s\n", ok, total, ok == 3 && total == 3 ? "PASS" : "FAIL");
-    return ok == 3 && total == 3 ? 0 : 1;
+    int rc = (ok == 3 && total == 3) ? 0 : 1;
+
+    // Scan modes: the same three transmissions, with 120.1 MHz in a list.
+    std::filesystem::remove_all("hoptest_lists");
+    reg.setDir("hoptest_lists");
+    std::string lerr;
+    reg.importCsv("mine", "freq_mhz,label,modulation,bandwidth_hz,rule\n120.1,Test,,,auto\n", lerr);
+    if (!lerr.empty()) std::printf("import: %s\n", lerr.c_str());
+    reg.setActive("");
+    reg.reload(lerr);
+    for (const char* mode : {"lists", "new"})
+    {
+        std::filesystem::remove_all("hoptest_rec2");
+        Config m = c;
+        m.recordingsDir = "hoptest_rec2";
+        m.scanMode = mode;
+        RecordingStore st2;
+        st2.setRoot(m.recordingsDir);
+        Scanner s2(st2, reg);
+        if (!s2.start(m, err)) { std::printf("%s start failed: %s\n", mode, err.c_str()); return 1; }
+        std::this_thread::sleep_for(std::chrono::seconds(25));
+        s2.stop();
+        RecordingStore::Query q2;
+        int t2 = 0;
+        auto it2 = st2.list(q2, t2);
+        bool a = false, b = false, d = false;
+        for (auto& r : it2)
+        {
+            if (std::fabs(r.freqHz - 118.5e6) < 1000) a = true;
+            if (std::fabs(r.freqHz - 120.1e6) < 1000) b = true;
+            if (std::fabs(r.freqHz - 121.7e6) < 1000) d = true;
+        }
+        const bool good = std::string(mode) == "lists" ? (!a && b && !d) : (a && !b && d);
+        std::printf("mode %s: 118.5=%d 120.1=%d 121.7=%d -> %s\n", mode, a, b, d, good ? "PASS" : "FAIL");
+        if (!good) rc = 1;
+    }
+    // Lists mode with nothing listed must refuse to start.
+    {
+        FreqRegistry empty;
+        empty.setDir("hoptest_lists_empty");
+        std::string e2;
+        empty.reload(e2);
+        RecordingStore st3;
+        st3.setRoot("hoptest_rec3");
+        Scanner s3(st3, empty);
+        Config m = c;
+        m.scanMode = "lists";
+        m.recordingsDir = "hoptest_rec3";
+        const bool refused = !s3.start(m, e2);
+        std::printf("empty lists refused: %s (%s)\n", refused ? "PASS" : "FAIL", e2.c_str());
+        if (!refused) { s3.stop(); rc = 1; }
+    }
+    std::filesystem::remove_all("hoptest_rec2");
+    std::filesystem::remove_all("hoptest_rec3");
+    std::filesystem::remove_all("hoptest_lists");
+    std::filesystem::remove_all("hoptest_lists_empty");
+    return rc;
 }

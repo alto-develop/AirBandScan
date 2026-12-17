@@ -3,6 +3,7 @@
 #include "sdr/sdr_source.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,27 @@ static std::string add(RecordingStore& s, double ageDays)
     fs::path wav = s.path(r.id, ".wav");
     fs::create_directories(wav.parent_path());
     std::ofstream(wav, std::ios::binary) << std::string(1000, 'x');
+    s.add(r);
+    return r.id;
+}
+
+// kind: 0 other, 1 voice, 2 doubtful; freq in Hz, ageDays old.
+static std::string addKind(RecordingStore& s, double ageDays, double freqHz, int kind, double score)
+{
+    using namespace std::chrono;
+    RecordingInfo r;
+    r.startMs = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count()
+                - (int64_t)(ageDays * 86400000.0);
+    r.freqHz = freqHz;
+    r.voice = kind == 1;
+    r.doubtful = kind == 2;
+    r.score = score;
+    r.durationMs = 2000;
+    r.reason = "test";
+    r.id = s.makeId(r.startMs, r.freqHz);
+    fs::path wav = s.path(r.id, ".wav");
+    fs::create_directories(wav.parent_path());
+    std::ofstream(wav, std::ios::binary) << std::string(100, 'x');
     s.add(r);
     return r.id;
 }
@@ -67,6 +89,53 @@ int main()
     CHECK(findDeviceBySerial(devs, "00000031") == 1);
     CHECK(findDeviceBySerial(devs, "31") == -1);
     CHECK(findDeviceBySerial({}, "00000031") == -1);
+
+    fs::remove_all(dir);
+
+    // ---- three classes, days, frequency table, bulk actions ----
+    {
+        RecordingStore t;
+        t.setRoot(dir.string());
+        const std::string v1 = addKind(t, 0.0, 121.5000e6, 1, 0.9);
+        const std::string d1 = addKind(t, 0.0, 121.5020e6, 2, 0.35);   // within 4 kHz of 121.5
+        const std::string d2 = addKind(t, 1.5, 134.4750e6, 2, 0.45);
+        const std::string o1 = addKind(t, 2.5, 131.5500e6, 0, 0.05);
+        const std::string o2 = addKind(t, 2.5, 131.5500e6, 0, 0.02);
+        (void)v1; (void)o2;
+        int nv, no, nr;
+        t.counts(nv, no, nr);
+        CHECK(nv == 1 && no == 2 && nr == 2);
+
+        int total = 0;
+        RecordingStore::Query q;
+        q.kind = 3; q.sort = 1; q.limit = 10;
+        auto rv = t.list(q, total);
+        CHECK(total == 2 && rv.size() == 2 && rv[0].score > rv[1].score);   // best score first
+        q = RecordingStore::Query(); q.kind = 2; q.limit = 10;
+        t.list(q, total);
+        CHECK(total == 2);                                                   // review is not "other"
+        CHECK(t.days(0).size() >= 3);
+        CHECK(t.days(2).size() == 1 || t.days(2).size() == 2);
+
+        auto tab = t.freqTable();
+        bool saw131 = false;
+        for (auto& x : tab) if (std::llround(x.freqHz / 1000.0) == 131550) saw131 = (x.other == 2);
+        CHECK(saw131);
+
+        CHECK(t.markVoiceByFreq(121.5e6, 4000.0) == 1);                      // d1 only, v1 already voice
+        RecordingInfo g;
+        CHECK(t.get(d1, g) && g.voice && g.ruleVoice && !g.doubtful);
+        CHECK(t.setKeep(o1, true));
+        CHECK(t.removeByFreq(131.55e6, 4000.0, 0) == 1);                     // kept one survives
+        CHECK(has(t, o1));
+        CHECK(t.setVoice(d2, false) && t.get(d2, g) && !g.doubtful && !g.voice);   // user decision
+
+        RecordingStore again;                                                // flags survive a restart
+        again.setRoot(dir.string());
+        again.load();
+        CHECK(again.get(d1, g) && g.voice && g.ruleVoice);
+        CHECK(again.get(d2, g) && !g.doubtful);
+    }
 
     fs::remove_all(dir);
     std::printf(failures ? "FAILED\n" : "PASS\n");

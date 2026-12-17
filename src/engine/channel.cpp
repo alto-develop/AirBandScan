@@ -1,4 +1,5 @@
 #include "engine/channel.h"
+#include "engine/freq_registry.h"
 
 #include "audio/audio_files.h"
 #include "dsp/channelizer.h"
@@ -59,8 +60,9 @@ struct Channel::Dsp
 };
 
 Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
-                 double centerHz, double freqHz, uint64_t firstSample, int64_t startMs)
-    : id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
+                 double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
+                 const FreqRegistry* reg)
+    : reg_(reg), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
       firstSample_(firstSample), startMs_(startMs), lastActive_(firstSample)
 {
     dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz, cfg.channelBwHz, cfg.modulation == "nfm");
@@ -223,7 +225,20 @@ void Channel::finish()
     }
 
     VoiceVerdict v = classifyVoice(audio, carrier, cfg_.voiceThreshold);
-    if (!v.voice && !cfg_.keepOther)
+    // Frequency rule "voice": we know this frequency carries speech, so the
+    // recording counts as voice whatever the classifier says. The real score
+    // stays in the record.
+    FreqEntry fe;
+    const bool forced = reg_ && reg_->find(freqHz_, fe) && fe.rule == "voice";
+    bool ruleVoice = false;
+    if (forced && !v.voice)
+    {
+        v.reason = "voice by frequency rule; classifier: " + v.reason;
+        v.voice = true;
+        ruleVoice = true;
+    }
+    const bool doubtful = !v.voice && v.score >= cfg_.doubtfulThreshold;
+    if (!v.voice && !doubtful && !cfg_.keepOther)
     {
         logWrite("[chan %d] %.4f MHz: not voice (%s), not kept", id_, freqHz_ / 1e6, v.reason.c_str());
         return;
@@ -250,6 +265,8 @@ void Channel::finish()
     r.peakDb = peakDb_;
     r.levelDbfs = levelN_ ? levelSum_ / levelN_ : 0.0;
     r.voice = v.voice;
+    r.doubtful = doubtful;
+    r.ruleVoice = ruleVoice;
     r.score = v.score;
     r.voicedFrac = v.voicedFrac;
     r.levelSpreadDb = v.levelSpreadDb;

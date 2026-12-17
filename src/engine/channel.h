@@ -28,11 +28,14 @@ struct IqBlock
 };
 using IqBlockPtr = std::shared_ptr<const IqBlock>;
 
+class FreqRegistry;
+
 class Channel
 {
 public:
     Channel(int id, const Config& cfg, RecordingStore& store, double fs,
-            double centerHz, double freqHz, uint64_t firstSample, int64_t startMs);
+            double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
+            const FreqRegistry* reg = nullptr);
     ~Channel();
 
     void push(IqBlockPtr b);
@@ -56,6 +59,7 @@ public:
     size_t queued();
 
 private:
+    const FreqRegistry* reg_ = nullptr;
     void worker();
     void process(const IqBlock& b);
     void spectrogramFeed(const std::vector<std::complex<float>>& iq);

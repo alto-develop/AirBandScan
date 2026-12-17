@@ -69,6 +69,7 @@ add_executable(airbandscan
     src/engine/channel.cpp
     src/engine/classifier.cpp
     src/engine/recording_store.cpp
+    src/engine/freq_registry.cpp
     src/audio/audio_files.cpp
     src/web/http_server.cpp
     src/web/api.cpp
@@ -176,7 +177,7 @@ install(TARGETS airbandscan RUNTIME DESTINATION bin)
 # Tests (not built by default): ninja -C build hop_test && ./build/hop_test
 # ---------------------------------------------------------------------------
 add_executable(hop_test EXCLUDE_FROM_ALL
-    tests/hop_test.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp
+    tests/hop_test.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
     src/engine/classifier.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
     src/sdr/rtl_sdr_source.cpp src/sdr/rtl_tcp_source.cpp src/sdr/wav_file_source.cpp src/dsp/jfft.cpp src/util/log.cpp)
 target_include_directories(hop_test PRIVATE src tests ${RTLSDR_INCLUDE_DIRS})
@@ -191,3 +192,9 @@ add_executable(store_test EXCLUDE_FROM_ALL
     tests/store_test.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp src/util/log.cpp)
 target_include_directories(store_test PRIVATE src)
 target_link_libraries(store_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
+# CSV lists and +-4 kHz matching: ninja -C build freq_registry_test && ./build/freq_registry_test
+add_executable(freq_registry_test EXCLUDE_FROM_ALL
+    tests/freq_registry_test.cpp src/engine/freq_registry.cpp src/util/log.cpp)
+target_include_directories(freq_registry_test PRIVATE src)
+target_link_libraries(freq_registry_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

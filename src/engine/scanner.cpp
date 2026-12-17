@@ -1,4 +1,5 @@
 #include "engine/scanner.h"
+#include "engine/freq_registry.h"
 
 #include "sdr/rtl_sdr_source.h"
 #include "sdr/rtl_tcp_source.h"
@@ -117,6 +118,35 @@ std::vector<Scanner::Window> Scanner::splitWindows(const std::vector<FreqRange>&
     return out;
 }
 
+std::vector<Scanner::Window> Scanner::planWindows(const Config& cfg, double fs, std::string& err) const
+{
+    if (cfg.scanMode != "lists") return splitWindows(cfg.ranges, fs);
+
+    std::vector<double> fr;
+    for (auto& e : reg_.entries())
+        if (e.rule != "ignore") fr.push_back(e.freqHz);
+    std::sort(fr.begin(), fr.end());
+    fr.erase(std::unique(fr.begin(), fr.end()), fr.end());
+    if (fr.empty())
+    {
+        err = "scan_mode=lists: no frequencies in the active lists";
+        return {};
+    }
+    // Greedy packing: one window per group that fits in the usable band.
+    const double margin = 20000.0, usable = fs * kUsable;
+    std::vector<Window> out;
+    size_t i = 0;
+    while (i < fr.size())
+    {
+        size_t j = i;
+        while (j + 1 < fr.size() && fr[j + 1] - fr[i] + 2 * margin <= usable) ++j;
+        double lo = fr[i] - margin, hi = fr[j] + margin;
+        out.push_back({lo, hi, (lo + hi) * 0.5});
+        i = j + 1;
+    }
+    return out;
+}
+
 bool Scanner::ignored(double f) const
 {
     for (auto& r : cfg_.ignored)
@@ -150,7 +180,18 @@ bool Scanner::start(const Config& cfg, std::string& err)
         src_->setGain(cfg.gainDb);
         src_->setPpm(cfg.ppm);
         src_->setBiasTee(cfg.biasTee);
-        std::vector<Window> wins = splitWindows(cfg.ranges, cfg.sampleRate);
+        std::string planErr;
+        std::vector<Window> wins = planWindows(cfg, cfg.sampleRate, planErr);
+        if (wins.empty() && !planErr.empty())
+        {
+            logWrite("[scan] start failed: %s", planErr.c_str());
+            err = planErr;
+            src_.reset();
+            std::lock_guard<std::mutex> lk(snapMtx_);
+            status_ = Status{};
+            status_.error = err;
+            return false;
+        }
         src_->setCenterFreq(wins.empty() ? 120e6 : wins.front().center);
     }
 
@@ -190,7 +231,19 @@ bool Scanner::start(const Config& cfg, std::string& err)
         windows_ = {{lo, hi, c}};
     }
     else
-        windows_ = splitWindows(cfg.ranges, fs_);
+    {
+        windows_ = planWindows(cfg, fs_, err);
+        if (windows_.empty())
+        {
+            logWrite("[scan] start failed: %s", err.c_str());
+            src_->stop();
+            src_.reset();
+            std::lock_guard<std::mutex> lk(snapMtx_);
+            status_ = Status{};
+            status_.error = err;
+            return false;
+        }
+    }
 
     // FFT sized for <= ~1 kHz bins (rtl-sdr-scanner uses a fixed max step).
     N_ = 1024;
@@ -595,6 +648,18 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         double f = centerHz_ + (idx - N_ / 2) * binHz_;
         if (cfg_.channelStepHz > 0) f = std::round(f / cfg_.channelStepHz) * cfg_.channelStepHz;
         if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f)) continue;
+        {
+            FreqEntry fe;
+            const bool hit = reg_.find(f, fe);
+            if (hit && fe.rule == "ignore") continue;
+            if (cfg_.scanMode == "lists")
+            {
+                if (!hit) continue;
+                f = fe.freqHz; // record on the listed frequency
+            }
+            else if (cfg_.scanMode == "new" && hit)
+                continue;
+        }
 
         bool dup = false;
         for (auto& a : active_)
@@ -624,7 +689,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         int64_t startMs = nowMs() - (int64_t)((ringHeadSample_ - blk->firstSample) * 1000.0 / fs_);
 
         auto ch = std::make_shared<Channel>(nextId_++, cfg_, store_, fs_, centerHz_, f,
-                                            blk->firstSample, startMs);
+                                            blk->firstSample, startMs, &reg_);
         ch->push(blk);
         ch->noteActive(frameEnd, rel[p], sm[p]);
         active_.push_back({ch, (int)std::lround((f - centerHz_) / binHz_) + N_ / 2});

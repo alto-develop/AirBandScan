@@ -101,6 +101,8 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     std::snprintf(b, sizeof(b), "%.2f", r.levelSpreadDb); f << "level_spread_db=" << b << "\n";
     std::snprintf(b, sizeof(b), "%.3f", r.modDepth);     f << "mod_depth=" << b << "\n";
     f << "keep=" << (r.keep ? 1 : 0) << "\n";
+    f << "doubtful=" << (r.doubtful ? 1 : 0) << "\n";
+    f << "rule_voice=" << (r.ruleVoice ? 1 : 0) << "\n";
     f << "reason=" << r.reason << "\n";
     return (bool)f;
 }
@@ -144,6 +146,8 @@ void RecordingStore::load()
         r.modDepth = num("mod_depth");
         r.reason = kv["reason"];
         r.keep = kv["keep"] == "1";
+        r.doubtful = kv["doubtful"] == "1" && !r.voice;
+        r.ruleVoice = kv["rule_voice"] == "1";
         fs::path base = it->path().parent_path() / r.id;
         r.hasMp3 = fs::exists(base.string() + ".mp3");
         r.hasSpg = fs::exists(base.string() + ".spg");
@@ -183,14 +187,41 @@ std::vector<RecordingInfo> RecordingStore::list(const Query& q, int& total)
     total = 0;
     for (auto& r : items_)
     {
-        if (q.kind == 1 && !r.voice) continue;
-        if (q.kind == 2 && r.voice) continue;
+        if (!inKind(r, q.kind)) continue;
         if (q.freqHz > 0 && std::fabs(r.freqHz - q.freqHz) > 3000.0) continue;
         if (q.sinceMs > 0 && r.startMs < q.sinceMs) continue;
-        if (total >= q.offset && (int)out.size() < q.limit) out.push_back(r);
-        ++total;
+        if (!q.day.empty() && dayDir(r.id) != q.day) continue;
+        if (q.sort == 0)
+        {
+            if (total >= q.offset && (int)out.size() < q.limit) out.push_back(r);
+            ++total;
+        }
+        else
+        {
+            out.push_back(r);
+            ++total;
+        }
+    }
+    if (q.sort != 0)
+    {
+        std::stable_sort(out.begin(), out.end(),
+                         [](const RecordingInfo& a, const RecordingInfo& b) { return a.score > b.score; });
+        size_t from = std::min(out.size(), (size_t)std::max(0, q.offset));
+        size_t to = std::min(out.size(), from + (size_t)std::max(0, q.limit));
+        out = std::vector<RecordingInfo>(out.begin() + from, out.begin() + to);
     }
     return out;
+}
+
+bool RecordingStore::inKind(const RecordingInfo& r, int kind)
+{
+    switch (kind)
+    {
+    case 1: return r.voice;
+    case 2: return !r.voice && !r.doubtful;
+    case 3: return !r.voice && r.doubtful;
+    default: return true;
+    }
 }
 
 bool RecordingStore::removeLocked(const std::string& id)
@@ -221,6 +252,8 @@ bool RecordingStore::setVoice(const std::string& id, bool voice)
         if (r.id == id)
         {
             r.voice = voice;
+            r.doubtful = false;   // the user has decided
+            r.ruleVoice = false;
             r.manual = true;
             r.reason = voice ? "marked as voice by user" : "marked as not voice by user";
             writeMeta(r);
@@ -313,11 +346,16 @@ int RecordingStore::cleanup(int retentionDays, uint64_t maxBytes)
     return (int)doomed.size();
 }
 
-void RecordingStore::counts(int& voice, int& other)
+void RecordingStore::counts(int& voice, int& other, int& review)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    voice = other = 0;
-    for (auto& r : items_) (r.voice ? voice : other)++;
+    voice = other = review = 0;
+    for (auto& r : items_)
+    {
+        if (r.voice) ++voice;
+        else if (r.doubtful) ++review;
+        else ++other;
+    }
 }
 
 std::vector<std::pair<double, int>> RecordingStore::frequencies(int kind)
@@ -325,12 +363,66 @@ std::vector<std::pair<double, int>> RecordingStore::frequencies(int kind)
     std::lock_guard<std::mutex> lk(mtx_);
     std::map<long long, int> m;
     for (auto& r : items_)
-    {
-        if (kind == 1 && !r.voice) continue;
-        if (kind == 2 && r.voice) continue;
-        m[std::llround(r.freqHz / 100.0)]++;
-    }
+        if (inKind(r, kind)) m[std::llround(r.freqHz / 100.0)]++;
     std::vector<std::pair<double, int>> out;
     for (auto& [k, n] : m) out.push_back({k * 100.0, n});
     return out;
+}
+
+std::vector<std::pair<std::string, int>> RecordingStore::days(int kind)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::map<std::string, int, std::greater<std::string>> m;
+    for (auto& r : items_)
+        if (inKind(r, kind)) m[dayDir(r.id)]++;
+    return std::vector<std::pair<std::string, int>>(m.begin(), m.end());
+}
+
+std::vector<RecordingStore::FreqStat> RecordingStore::freqTable()
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::map<long long, FreqStat> m;
+    for (auto& r : items_)
+    {
+        FreqStat& s = m[std::llround(r.freqHz / 100.0)];
+        s.freqHz = std::llround(r.freqHz / 100.0) * 100.0;
+        if (r.voice) ++s.voice;
+        else if (r.doubtful) ++s.doubtful;
+        else ++s.other;
+        s.durationMs += r.durationMs;
+        s.scoreSum += r.score;
+        s.lastMs = std::max(s.lastMs, r.startMs);
+        if (r.keep) ++s.kept;
+    }
+    std::vector<FreqStat> out;
+    for (auto& [k, s] : m) out.push_back(s);
+    return out;
+}
+
+int RecordingStore::removeByFreq(double freqHz, double tolHz, int kind)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<std::string> doomed;
+    for (auto& r : items_)
+        if (!r.keep && inKind(r, kind) && std::fabs(r.freqHz - freqHz) <= tolHz) doomed.push_back(r.id);
+    for (auto& id : doomed) removeLocked(id);
+    return (int)doomed.size();
+}
+
+int RecordingStore::markVoiceByFreq(double freqHz, double tolHz)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    int n = 0;
+    for (auto& r : items_)
+    {
+        if (r.voice || std::fabs(r.freqHz - freqHz) > tolHz) continue;
+        r.voice = true;
+        r.doubtful = false;
+        r.ruleVoice = true;
+        r.reason = "voice by frequency rule; classifier: " + r.reason;
+        writeMeta(r);
+        ++n;
+    }
+    if (n) ++version_;
+    return n;
 }

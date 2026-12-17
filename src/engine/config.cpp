@@ -124,6 +124,10 @@ std::map<std::string, std::string> Config::toMap() const
     m["preroll_ms"] = std::to_string(prerollMs);
     m["noise_learn_ms"] = std::to_string(noiseLearnMs);
     m["voice_threshold"] = num(voiceThreshold, 2);
+    m["doubtful_threshold"] = num(doubtfulThreshold, 2);
+    m["scan_mode"] = scanMode;
+    m["active_lists"] = activeLists;
+    m["lists_dir"] = listsDir;
     m["recordings_dir"] = recordingsDir;
     m["mp3_auto"] = mp3Auto ? "1" : "0";
     m["mp3_bitrate"] = std::to_string(mp3Bitrate);
@@ -230,6 +234,14 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "preroll_ms") { if (!needNum(0, 2000)) return false; c.prerollMs = (int)d; }
         else if (key == "noise_learn_ms") { if (!needNum(200, 30000)) return false; c.noiseLearnMs = (int)d; }
         else if (key == "voice_threshold") { if (!needNum(0, 1)) return false; c.voiceThreshold = d; }
+        else if (key == "doubtful_threshold") { if (!needNum(0, 1)) return false; c.doubtfulThreshold = d; }
+        else if (key == "scan_mode")
+        {
+            if (v != "search" && v != "lists" && v != "new") { err = "scan_mode: expected search, lists or new"; return false; }
+            c.scanMode = v;
+        }
+        else if (key == "active_lists") c.activeLists = v;
+        else if (key == "lists_dir") { if (v.empty()) { err = "lists_dir: empty"; return false; } c.listsDir = v; }
         else if (key == "recordings_dir") { if (v.empty()) { err = "recordings_dir: empty"; return false; } c.recordingsDir = v; }
         else if (key == "mp3_auto") c.mp3Auto = toBool(v);
         else if (key == "mp3_bitrate") { if (!needNum(8, 64)) return false; c.mp3Bitrate = (int)d; }

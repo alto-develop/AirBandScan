@@ -31,6 +31,8 @@
 #include <thread>
 #include <vector>
 
+class FreqRegistry;
+
 class Scanner
 {
 public:
@@ -83,7 +85,7 @@ public:
 
     static constexpr int kMaxCols = 1024;
 
-    explicit Scanner(RecordingStore& store) : store_(store) {}
+    Scanner(RecordingStore& store, FreqRegistry& reg) : store_(store), reg_(reg) {}
     ~Scanner() { stop(); }
 
     bool start(const Config& cfg, std::string& err);
@@ -102,6 +104,10 @@ public:
     // -1 with err filled when the serial is not connected.
     static int resolveDevice(const Config& cfg, SdrSource& src, std::string& err);
     static std::vector<Window> splitWindows(const std::vector<FreqRange>& ranges, double fs);
+    // Windows for the configured scan mode. In "lists" mode they are packed
+    // around the frequencies of the active lists; err is filled when there
+    // is nothing to scan.
+    std::vector<Window> planWindows(const Config& cfg, double fs, std::string& err) const;
 
 private:
     struct WinState
@@ -131,6 +137,7 @@ private:
     int64_t nowMs() const;
 
     RecordingStore& store_;
+    FreqRegistry& reg_;
     Config cfg_;
     std::unique_ptr<SdrSource> src_;
     std::thread thread_;

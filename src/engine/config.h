@@ -53,6 +53,17 @@ struct Config
 
     // ---- Voice classification ----
     double voiceThreshold = 0.50; // 0..1 score needed to count as voice
+    // Between this and voiceThreshold a signal is "doubtful": it goes to the
+    // review queue instead of the voice list. >= voiceThreshold disables the band.
+    double doubtfulThreshold = 0.30;
+
+    // ---- Frequency lists (CSV files, see freq_registry.h) ----
+    // search: scan the ranges, record everything except "ignore" entries
+    // lists:  record only the frequencies in the active lists (windows follow them)
+    // new:    scan the ranges, skip everything already in the active lists
+    std::string scanMode = "search";
+    std::string activeLists;       // comma separated names; empty = all lists
+    std::string listsDir = "lists";
 
     // ---- Output ----
     std::string recordingsDir = "recordings";

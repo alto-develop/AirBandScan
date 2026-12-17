@@ -47,5 +47,14 @@ start_level_db = 6
 stop_level_db = 3
 timeout_ms = 1200
 voice_threshold = 0.5
+# Between doubtful_threshold and voice_threshold a signal is "doubtful": it waits in the
+# To review queue instead of Not decoded. Equal to voice_threshold = queue off.
+doubtful_threshold = 0.3
+
+# Frequency lists: one CSV per list in lists_dir (freq_mhz,label,modulation,bandwidth_hz,rule).
+# scan_mode: search (default) | lists (record only listed frequencies) | new (skip listed ones)
+scan_mode = search
+# active_lists = known,airports   (comma separated; empty = every list)
+lists_dir = lists
 wav_center_mhz = 120
 wav_path = 

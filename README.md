@@ -276,6 +276,23 @@ The list is rebuilt from the `.meta` files at start-up, so recordings can be cop
 Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or LRPT composite), `<id>_thumb.png`,
 `<id>_ch1.png` … (LRPT channels) and `<id>.imeta`.
 
+## Frequency lists, review queue and scan modes
+
+* **Three classes.** Every detected call is *voice*, *doubtful* (score between `doubtful_threshold` and
+  `voice_threshold`) or *not voice*. Doubtful ones wait on the **To review** page (best score first; keys
+  `J/K` move, `V` voice, `X` not voice, `D` delete, `S` keep, `Space` play).
+* **Frequencies page.** One row per frequency with counts, time, average score and a hint
+  ("looks like voice" / "looks like interference"). *Voice always* makes the frequency count as voice
+  for future recordings (the real classifier score stays visible, with a "by frequency rule" badge) and
+  re-labels the existing ones; *Ignore* stops recording it. Frequencies match within ±4 kHz.
+* **Lists** are plain CSV files in `lists_dir` (`freq_mhz,label,modulation,bandwidth_hz,rule`; rule is
+  `auto`, `voice` or `ignore`). The buttons write `known.csv` and `interference.csv`; import/export your own
+  lists on the Frequencies page. Files edited by hand are picked up within a few seconds.
+* **Scan mode** (per receiver): `search` records everything except ignored frequencies; `lists` records only the
+  frequencies of the active lists (the scan ranges are replaced by windows packed around them); `new` searches
+  but skips what is already listed.
+* The Voice page can be browsed by **day** and **frequency** with pages instead of an ever-growing list.
+
 ## HTTP API
 
 | Method | Path | Description |
@@ -283,7 +300,10 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
 | GET | `/api/status` | scanner state, live calls, counts |
 | GET | `/api/spectrum` | live spectrum and noise floor |
 | GET | `/api/history?w=N` | activity waterfall (binary) |
-| GET | `/api/recordings?kind=voice\|other\|all&limit&offset&freq=MHz` | list recordings |
+| GET | `/api/recordings?kind=voice\|other\|review\|all&limit&offset&freq=MHz&day=YYYY-MM-DD&sort=score` | list recordings |
+| GET | `/api/days?kind=` · `/api/freqtable` · `/api/lists` | days with counts · per-frequency table · lists |
+| POST | `/api/freq/rule?f=MHz&rule=voice\|ignore\|auto[&label][&purge=1]` · `/api/freq/delete?f=MHz` | frequency rule / delete its recordings |
+| GET / POST | `/api/list/<name>.csv` · `/api/list/<name>` (body = CSV) · `/api/list/<name>/delete` | export / import / delete a list |
 | GET | `/rec/<id>.wav` · `.mp3` · `.spg` (`?dl=1` to download) | recording files |
 | POST | `/api/rec/<id>/voice?v=1\|0` · `/api/rec/<id>/delete` | relabel / delete |
 | POST | `/api/recordings/delete?kind=other` | delete a whole list |

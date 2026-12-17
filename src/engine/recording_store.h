@@ -32,6 +32,8 @@ struct RecordingInfo
     bool    hasMp3 = false;
     bool    hasSpg = false;
     bool    keep = false;     // protected from rotation and bulk delete
+    bool    doubtful = false; // not voice, but close: waits in the review queue
+    bool    ruleVoice = false;// voice only because the frequency rule says so
     uint64_t bytes = 0;       // size of all files (not stored in .meta)
 };
 
@@ -69,7 +71,9 @@ public:
 
     struct Query
     {
-        int  kind = 0;          // 0 = all, 1 = voice, 2 = other
+        int  kind = 0;          // 0 = all, 1 = voice, 2 = other, 3 = review (doubtful)
+        std::string day;        // "YYYY-MM-DD" (local time); empty = any day
+        int  sort = 0;          // 0 = newest first, 1 = best score first
         int  offset = 0;
         int  limit = 100;
         double freqHz = 0.0;    // 0 = any; otherwise +-3 kHz match
@@ -88,13 +92,31 @@ public:
     int  cleanup(int retentionDays, uint64_t maxBytes = 0); // returns number removed
     uint64_t totalBytes() const;
     uint64_t version() const { return version_; }
-    void counts(int& voice, int& other);
+    void counts(int& voice, int& other, int& review);
     std::vector<std::pair<double, int>> frequencies(int kind); // freq -> count
+    std::vector<std::pair<std::string, int>> days(int kind);   // newest day first
+
+    struct FreqStat
+    {
+        double  freqHz = 0.0;
+        int     voice = 0, doubtful = 0, other = 0;
+        int64_t durationMs = 0;
+        double  scoreSum = 0.0;
+        int64_t lastMs = 0;
+        int     kept = 0;
+    };
+    std::vector<FreqStat> freqTable();
+
+    // Bulk actions on everything within tolHz of freqHz. Kept recordings are
+    // never deleted. Return the number of recordings changed.
+    int removeByFreq(double freqHz, double tolHz, int kind);
+    int markVoiceByFreq(double freqHz, double tolHz);
 
 private:
     bool writeMeta(const RecordingInfo& r);
     uint64_t sizeOnDisk(const std::string& id) const;
     bool removeLocked(const std::string& id);
+    static bool inKind(const RecordingInfo& r, int kind);
 
     mutable std::mutex mtx_;
     std::string root_ = "recordings";

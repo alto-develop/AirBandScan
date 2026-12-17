@@ -128,6 +128,8 @@ Linux and Raspberry Pi builds need Debian 12, Ubuntu 24.04, Raspberry Pi OS (boo
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config librtlsdr-dev libmp3lame0
 # optional: libairspy-dev libairspyhf-dev libhackrf-dev libiio-dev   (SDRplay: install the SDRplay API 3.x)
+# SDRplay API 3.07 or newer builds as is (RSP1B needs 3.14, RSPdx R2 needs 3.15).
+# Without the API, or to skip it:  cmake -S . -B build -G Ninja -DWITH_SDRPLAY=OFF
 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 ninja -C build

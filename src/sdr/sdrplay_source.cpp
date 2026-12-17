@@ -10,6 +10,18 @@
 
 namespace {
 
+// API 3.07 has no DeviceT::valid: its GetDevices() lists usable devices only,
+// and a busy one is refused later by SelectDevice().
+inline bool deviceUsable(const sdrplay_api_DeviceT& d)
+{
+#ifdef SDRPLAY_HAS_DEVICE_VALID
+    return d.valid != 0;
+#else
+    (void)d;
+    return true;
+#endif
+}
+
 std::mutex g_apiMtx;
 bool g_opened = false;
 
@@ -39,11 +51,15 @@ const char* hwName(unsigned char hwVer)
     {
     case SDRPLAY_RSP1_ID:    return "RSP1";
     case SDRPLAY_RSP1A_ID:   return "RSP1A";
+#ifdef SDRPLAY_RSP1B_ID          // API >= 3.14
     case SDRPLAY_RSP1B_ID:   return "RSP1B";
+#endif
     case SDRPLAY_RSP2_ID:    return "RSP2";
     case SDRPLAY_RSPduo_ID:  return "RSPduo";
     case SDRPLAY_RSPdx_ID:   return "RSPdx";
+#ifdef SDRPLAY_RSPdxR2_ID        // API >= 3.15
     case SDRPLAY_RSPdxR2_ID: return "RSPdx R2";
+#endif
     default:                 return "SDRplay";
     }
 }
@@ -91,7 +107,7 @@ std::vector<SdrDeviceInfo> SdrplaySource::listDevices()
     {
         for (unsigned int i = 0; i < n; ++i)
         {
-            if (!devs[i].valid)
+            if (!deviceUsable(devs[i]))
                 continue;
             SdrDeviceInfo info;
             info.index = (int)out.size();
@@ -130,7 +146,7 @@ bool SdrplaySource::start(int deviceIndex, SdrSampleCb cb, std::string& err)
         sdrplay_api_DeviceT* pick = nullptr;
         for (unsigned int i = 0; i < n; ++i)
         {
-            if (!devs[i].valid)
+            if (!deviceUsable(devs[i]))
                 continue;
             if (validCount == deviceIndex) { pick = &devs[i]; break; }
             ++validCount;

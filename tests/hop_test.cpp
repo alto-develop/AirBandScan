@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <set>
 #include <thread>
 
 std::vector<SimSignal> SimSource::signals;
@@ -100,6 +101,33 @@ int main()
         const bool refused = !s3.start(m, e2);
         std::printf("empty lists refused: %s (%s)\n", refused ? "PASS" : "FAIL", e2.c_str());
         if (!refused) { s3.stop(); rc = 1; }
+    }
+    // Two receivers in one process hearing the same transmissions: every call is
+    // recorded once per receiver, with distinct ids and the receiver name.
+    {
+        std::filesystem::remove_all("hoptest_rec4");
+        RecordingStore st4;
+        st4.setRoot("hoptest_rec4");
+        FreqRegistry none;
+        Scanner sa(st4, none), sb(st4, none);
+        Config ca = c, cb = c;
+        ca.recordingsDir = cb.recordingsDir = "hoptest_rec4";
+        ca.receiverName = "a";
+        cb.receiverName = "b";
+        if (!sa.start(ca, err) || !sb.start(cb, err)) { std::printf("two receivers: start failed: %s\n", err.c_str()); return 1; }
+        std::this_thread::sleep_for(std::chrono::seconds(25));
+        sa.stop();
+        sb.stop();
+        RecordingStore::Query q4;
+        int t4 = 0;
+        auto it4 = st4.list(q4, t4);
+        int na = 0, nb = 0;
+        std::set<std::string> ids;
+        for (auto& r : it4) { na += r.rx == "a"; nb += r.rx == "b"; ids.insert(r.id); }
+        const bool good = t4 == 6 && na == 3 && nb == 3 && ids.size() == 6;
+        std::printf("two receivers: %d recordings (a=%d b=%d, %zu unique ids) -> %s\n", t4, na, nb, ids.size(), good ? "PASS" : "FAIL");
+        if (!good) rc = 1;
+        std::filesystem::remove_all("hoptest_rec4");
     }
     std::filesystem::remove_all("hoptest_rec2");
     std::filesystem::remove_all("hoptest_rec3");

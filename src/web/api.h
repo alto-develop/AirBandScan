@@ -9,7 +9,9 @@
 #include "sat/sat_receiver.h"
 #include "web/http_server.h"
 
+#include <memory>
 #include <mutex>
+#include <vector>
 #include <string>
 
 struct App
@@ -19,7 +21,17 @@ struct App
     std::string cfgPath = "airband.conf";
     RecordingStore store;
     FreqRegistry registry;
-    Scanner scanner{store, registry};
+    // One scanner per receiver ([rx NAME] sections; "main" when none are defined).
+    struct Receiver
+    {
+        std::string name;
+        std::unique_ptr<Scanner> sc;
+        std::string error; // last start error
+    };
+    std::vector<std::unique_ptr<Receiver>> rxs; // guarded by ctlMtx / rxMtx
+    std::mutex rxMtx;
+    Scanner* scannerFor(const std::string& name);   // nullptr when unknown; default = first
+    std::string firstReceiver();
     ImageStore images;
     SatReceiver sat{images};
     HttpServer http;
@@ -27,7 +39,10 @@ struct App
     // One SDR: either the airband scanner or the satellite receiver runs.
     std::mutex ctlMtx; // serialises start/stop/restart
     bool startActive(std::string& err);  // whatever cfg.runMode says
-    bool startScanner(std::string& err);
+    bool startScanner(std::string& err);               // (re)start every receiver
+    bool startReceiver(const std::string& name, std::string& err);
+    void stopReceiver(const std::string& name);
+    void refreshReceivers(const Config& c); // create/remove scanners to match the config
     void applyLists(const Config& c); // lists dir + active lists, then reload
     bool startSat(std::string& err);
     void stopAll();

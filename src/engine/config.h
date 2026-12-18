@@ -85,6 +85,29 @@ struct Config
     int    httpPort = 8080;
     bool   autostart = true;
 
+    // ---- Receivers ----
+    // Optional [rx NAME] sections of the config file: each one is a scanner of its
+    // own that takes the base settings above and overrides some of them (device,
+    // device_serial, ranges, sample_rate, gains, scan_mode, active_lists...).
+    // No sections = one implicit receiver "main" using the base settings.
+    struct ReceiverSpec
+    {
+        std::string name;
+        std::map<std::string, std::string> over;
+    };
+    std::vector<ReceiverSpec> receivers;
+    std::string receiverName = "main"; // set in the effective config of a receiver
+
+    static bool validReceiverName(const std::string& n);
+    // Keys that only make sense for the whole process.
+    static bool isGlobalKey(const std::string& key);
+    // Effective settings of one receiver (base + overrides). Empty name = implicit "main".
+    bool forReceiver(const std::string& name, Config& out, std::string& err) const;
+    std::vector<std::string> receiverNames() const; // "main" when none are defined
+    // Receiver overrides as "key = value" lines and back.
+    static std::string overToText(const std::map<std::string, std::string>& over);
+    static std::map<std::string, std::string> overFromText(const std::string& text);
+
     // Serialisation.
     std::map<std::string, std::string> toMap() const;
     // Applies recognised keys; returns a human readable error for bad values.

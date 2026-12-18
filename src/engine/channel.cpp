@@ -278,6 +278,7 @@ void Channel::finish()
     r.levelDbfs = levelN_ ? levelSum_ / levelN_ : 0.0;
     r.voice = v.voice;
     r.label = label_;
+    r.rx = cfg_.receiverName;
     r.doubtful = doubtful;
     r.ruleVoice = ruleVoice;
     r.score = v.score;

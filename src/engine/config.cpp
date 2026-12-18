@@ -3,6 +3,7 @@
 #include "sdr/rtl_tcp_source.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -279,13 +280,60 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
     return true;
 }
 
-bool Config::load(const std::string& path, std::string& err)
+bool Config::validReceiverName(const std::string& n)
 {
-    std::ifstream f(path);
-    if (!f) { err = "cannot open " + path; return false; }
+    if (n.empty() || n.size() > 20) return false;
+    for (char ch : n)
+        if (!std::isalnum((unsigned char)ch) && ch != '_' && ch != '-') return false;
+    return true;
+}
+
+bool Config::isGlobalKey(const std::string& k)
+{
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode",
+                              "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
+                              "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate"};
+    for (const char* s : g)
+        if (k == s) return true;
+    return false;
+}
+
+bool Config::forReceiver(const std::string& name, Config& out, std::string& err) const
+{
+    out = *this;
+    out.receivers.clear();
+    out.receiverName = name.empty() ? "main" : name;
+    for (auto& r : receivers)
+        if (r.name == name)
+        {
+            if (!out.fromMap(r.over, err)) { err = "receiver " + name + ": " + err; return false; }
+            return true;
+        }
+    if (!receivers.empty() && !name.empty() && name != "main") { err = "no such receiver: " + name; return false; }
+    return true;
+}
+
+std::vector<std::string> Config::receiverNames() const
+{
+    std::vector<std::string> v;
+    for (auto& r : receivers) v.push_back(r.name);
+    if (v.empty()) v.push_back("main");
+    return v;
+}
+
+std::string Config::overToText(const std::map<std::string, std::string>& over)
+{
+    std::string s;
+    for (auto& [k, v] : over) s += k + " = " + v + "\n";
+    return s;
+}
+
+std::map<std::string, std::string> Config::overFromText(const std::string& text)
+{
     std::map<std::string, std::string> kv;
+    std::istringstream in(text);
     std::string line;
-    while (std::getline(f, line))
+    while (std::getline(in, line))
     {
         line = trim(line);
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
@@ -293,7 +341,55 @@ bool Config::load(const std::string& path, std::string& err)
         if (eq == std::string::npos) continue;
         kv[trim(line.substr(0, eq))] = trim(line.substr(eq + 1));
     }
-    return fromMap(kv, err);
+    return kv;
+}
+
+bool Config::load(const std::string& path, std::string& err)
+{
+    std::ifstream f(path);
+    if (!f) { err = "cannot open " + path; return false; }
+    std::map<std::string, std::string> kv;
+    std::vector<ReceiverSpec> rx;
+    std::string line;
+    ReceiverSpec* cur = nullptr;
+    while (std::getline(f, line))
+    {
+        line = trim(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        if (line[0] == '[')
+        {
+            size_t e = line.find(']');
+            std::string head = e == std::string::npos ? "" : trim(line.substr(1, e - 1));
+            if (head.rfind("rx", 0) != 0 || !validReceiverName(trim(head.substr(2))))
+            {
+                err = "bad section '" + line + "' (expected [rx NAME])";
+                return false;
+            }
+            std::string nm = trim(head.substr(2));
+            for (auto& r : rx)
+                if (r.name == nm) { err = "receiver " + nm + " defined twice"; return false; }
+            rx.push_back({nm, {}});
+            cur = &rx.back();
+            continue;
+        }
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        if (cur)
+        {
+            if (isGlobalKey(k)) { err = "receiver " + cur->name + ": " + k + " is a global setting"; return false; }
+            cur->over[k] = v;
+        }
+        else kv[k] = v;
+    }
+    if (!fromMap(kv, err)) return false;
+    receivers = rx;
+    for (auto& r : receivers) // validate every overlay now
+    {
+        Config tmp;
+        if (!forReceiver(r.name, tmp, err)) return false;
+    }
+    return true;
 }
 
 bool Config::save(const std::string& path) const
@@ -304,5 +400,10 @@ bool Config::save(const std::string& path) const
          "# Frequencies in MHz; ranges as lo-hi, comma separated.\n";
     for (auto& [k, v] : toMap())
         f << k << " = " << v << "\n";
+    for (auto& r : receivers)
+    {
+        f << "\n[rx " << r.name << "]\n";
+        for (auto& [k, v] : r.over) f << k << " = " << v << "\n";
+    }
     return (bool)f;
 }

@@ -249,6 +249,7 @@ table.ft .acts{display:flex;gap:4px;flex-wrap:wrap}
         <div class="phead">
           <h2>Live spectrum</h2><span class="sub mono" id="specInfo"></span>
           <div class="spacer"></div>
+          <select id="specRx" hidden title="Receiver"></select>
           <div class="legend"><span><i style="background:var(--spec-line)"></i>signal</span><span><i style="background:var(--spec-noise)"></i>learned noise</span><span><i style="background:var(--spec-thr)"></i>start level</span></div>
         </div>
         <div class="pbody grid" style="gap:8px">
@@ -445,6 +446,13 @@ table.ft .acts{display:flex;gap:4px;flex-wrap:wrap}
           <div class="field"><span></span><span class="hint">Address and port changes apply after a program restart.</span></div>
           <label class="field"><span>Start on launch (scanner or satellite receiver, whichever ran last)</span><span><input type="checkbox" name="autostart"></span></label>
         </div></div>
+        <div class="panel"><div class="phead"><h2>Receivers</h2><span class="sub">each one is a separate scanner; empty = one receiver using the settings above</span></div><div class="pbody">
+          <div id="rxList"></div>
+          <div class="field" style="margin-top:10px"><span></span><span><button type="button" class="btn sm" id="rxAdd">Add receiver</button>
+            <span class="hint">Lines are <span class="mono">key = value</span> and override the settings above for that receiver only, e.g.
+            <span class="mono">device = rtlsdr</span>, <span class="mono">device_serial = 00000056</span>, <span class="mono">ranges = 118-136</span>,
+            <span class="mono">scan_mode = lists</span>, <span class="mono">active_lists = airports</span>. Recordings folder, storage limits, HTTP and satellite settings stay global.</span></span></div>
+        </div></div>
       </div>
       <div class="savebar"><span class="msg" id="cfgMsg"></span><button type="button" class="btn" id="cfgReset">Revert</button><button type="submit" class="btn primary">Save &amp; restart</button></div>
     </form>
@@ -557,12 +565,25 @@ async function drawWave(id, canvas) {
   for (let i = 0; i < peaks.length; i++) { const ph = Math.max(1, peaks[i] * (h - 4)); g.fillRect(i * bw, (h - ph) / 2, Math.max(1, bw - 1), ph); }
 }
 
+// ---------- receivers ----------
+function syncRxSelect() {
+  const sel = $("#specRx"), rs = (status && status.receivers) || [];
+  sel.hidden = rs.length < 2; if (rs.length < 2) { specRx = ""; return; }
+  const key = rs.map(r => r.name).join(",");
+  if (sel.dataset.k !== key) { sel.dataset.k = key; sel.innerHTML = rs.map(r => `<option>${esc(r.name)}</option>`).join(""); }
+  if (!specRx || !rs.some(r => r.name === specRx)) specRx = rs[0].name;
+  sel.value = specRx;
+}
+$("#specRx").onchange = () => { specRx = $("#specRx").value; histWin = 0; histDirty = true; wfRows = []; specWindow = -1; pollStatus(); };
+
 // ---------- status ----------
-let status = null, storeVersion = -1, lastVoiceTop = null;
+let status = null, storeVersion = -1, lastVoiceTop = null, specRx = "";
+const multiRx = () => status && status.receivers && status.receivers.length > 1;
 const autoQueue = [];
 async function pollStatus() {
   try {
-    status = await api("/api/status");
+    status = await api("/api/status" + (specRx ? "?rx=" + encodeURIComponent(specRx) : ""));
+    syncRxSelect();
     const satMode = status.runMode === "satellite";
     const run = satMode ? status.satRunning : status.running, err = satMode ? "" : status.error;
     $("#sDot").className = "dot " + (run ? "run" : err ? "err" : "");
@@ -570,13 +591,14 @@ async function pollStatus() {
     if (satMode && run && satSt) txt += " · " + (satSt.mode === "lrpt" ? "LRPT " : "SSTV ") + fmtF(satSt.freq) + " MHz";
     if (!satMode && run && status.windows.length) { const w = status.windows[status.window];
       txt += " " + fmtF(w.lo) + "–" + fmtF(w.hi) + " MHz" + (status.windows.length > 1 ? " (" + (status.window + 1) + "/" + status.windows.length + ")" : ""); }
+    if (!satMode && multiRx()) { const n = status.receivers.filter(r => r.running).length; txt = n ? "Scanning · " + n + "/" + status.receivers.length + " receivers" : txt; }
     $("#sTxt").textContent = txt;
     $("#runBtn").textContent = run ? "Stop" : "Start";
     $("#runBtn").className = "btn" + (run ? "" : " primary");
     const b = $("#errBanner"); b.style.display = err ? "block" : "none"; if (err) b.textContent = "Scanner: " + err + " — check Settings.";
     $("#cVoice").textContent = status.voiceCount; $("#cOther").textContent = status.otherCount; $("#cReview").textContent = status.reviewCount; $("#cImg").textContent = status.imageCount;
     if (status.imagesVersion !== imgVersion) { imgVersion = status.imagesVersion; if (page === "sat") loadImages(false); }
-    $("#scanInfo").textContent = run ? status.device + " · " + (status.fs / 1e6).toFixed(3) + " MS/s · " + status.detections + " detections this session" + (status.drops ? " · " + status.drops + " dropped blocks" : "") : "";
+    $("#scanInfo").textContent = run ? (multiRx() ? status.receivers.filter(r => r.running).map(r => r.name + ": " + r.device + " " + (r.fs / 1e6).toFixed(2) + " MS/s").join(" · ") : status.device + " · " + (status.fs / 1e6).toFixed(3) + " MS/s · " + status.detections + " detections this session" + (status.drops ? " · " + status.drops + " dropped blocks" : "")) : "";
     renderOnAir();
     if (status.storeVersion !== storeVersion) { storeVersion = status.storeVersion;
       if (page === "voice") { loadDays(); loadVoice(false); } if (page === "review") loadReview(false); if (page === "freqs") loadFreqTable();
@@ -590,11 +612,12 @@ $("#runBtn").onclick = async () => {
   finally { $("#runBtn").disabled = false; pollStatus(); }
 };
 function renderOnAir() {
-  const box = $("#onair"); const live = (status && status.live) || [];
+  const box = $("#onair");
+  const live = status && status.receivers ? status.receivers.flatMap(r => r.live.map(l => ({...l, rx: r.name}))).sort((a, b) => a.t - b.t) : [];
   if (status && status.runMode === "satellite") { box.innerHTML = '<span class="none">The SDR is in use by the satellite receiver — <a href="#sat">Satellites</a>.</span>'; return; }
   if (!status || !status.running) { box.innerHTML = '<span class="none">Scanner stopped.</span>'; return; }
   if (!live.length) { box.innerHTML = '<span class="none">Listening… nothing on air right now.</span>'; return; }
-  box.innerHTML = live.map(l => `<span class="live"><span class="pulse"></span><b class="mono">${fmtF(l.f)}</b>
+  box.innerHTML = live.map(l => `<span class="live"><span class="pulse"></span><b class="mono">${fmtF(l.f)}</b>${multiRx() ? `<span class="tag">${esc(l.rx)}</span>` : ""}
     <span class="mono" style="color:var(--muted)">${fmtDur(Date.now() - l.t)}</span>
     <span class="meter" title="+${l.rel} dB"><i style="width:${Math.min(100, l.a * 250)}%"></i></span></span>`).join("");
 }
@@ -659,7 +682,7 @@ async function loadVoice(reset) {
     const row = el("div", "rec" + (isUpdate && !prevIds.has(r.id) ? " fresh" : "")); row.dataset.rec = r.id;
     row.innerHTML = `<button class="play" title="Play">${ICON.play}</button>
       <div class="time mono">${fmtTime(r.t)}<small>${ago(r.t)}</small></div>
-      <div class="freq mono">${fmtF(r.f)}<small>${r.lb ? esc(r.lb) + " · " : ""}${fmtDur(r.d)} · +${Math.round(r.pk)} dB</small></div>
+      <div class="freq mono">${fmtF(r.f)}<small>${r.lb ? esc(r.lb) + " · " : ""}${multiRx() && r.rx ? esc(r.rx) + " · " : ""}${fmtDur(r.d)} · +${Math.round(r.pk)} dB</small></div>
       <div class="wave" title="Click to seek"><canvas></canvas><div class="prog"></div></div>
       <div class="acts">
         <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
@@ -693,7 +716,7 @@ let oItems = [], oLimit = 30, rItems = [], rPage = 0, rSel = 0;
 function cardHtml(r, review) {
   return `<div class="spg"><canvas></canvas><span class="ax mono"></span><div class="prog"></div></div>
       <div class="info">
-        <div class="row"><b class="mono" style="font-size:15px">${fmtF(r.f)} MHz</b>${r.lb ? `<span class="tag">${esc(r.lb)}</span>` : ""}<span class="mono" style="color:var(--muted)">${dayLabel(r.t)} ${fmtTime(r.t)} · ${fmtDur(r.d)}</span></div>
+        <div class="row"><b class="mono" style="font-size:15px">${fmtF(r.f)} MHz</b>${r.lb ? `<span class="tag">${esc(r.lb)}</span>` : ""}${multiRx() && r.rx ? `<span class="tag">${esc(r.rx)}</span>` : ""}<span class="mono" style="color:var(--muted)">${dayLabel(r.t)} ${fmtTime(r.t)} · ${fmtDur(r.d)}</span></div>
         <div class="reason">${esc(r.r)}</div>
         <div class="row"><span class="tag warn" title="voiced ${r.vf} · spread ${r.ls} dB · modulation ${r.md}">score ${r.s.toFixed(2)} · +${Math.round(r.pk)} dB</span>
           <span class="acts">
@@ -854,7 +877,7 @@ async function drawSpg(id, canvas, axis) {
 let spec = null, wfRows = [], specWindow = -1;
 async function pollSpectrum() {
   if (page !== "spectrum") return;
-  try { spec = await api("/api/spectrum"); } catch (e) { return; }
+  try { spec = await api("/api/spectrum" + (specRx ? "?rx=" + encodeURIComponent(specRx) : "")); } catch (e) { return; }
   if (!spec.valid || !spec.db.length) return;
   if (spec.window !== specWindow) { wfRows = []; specWindow = spec.window; }
   drawSpec(); pushWf();
@@ -912,7 +935,7 @@ function renderWinBtns() {
 }
 async function loadHistory() {
   if (page !== "spectrum") return; renderWinBtns();
-  try { const buf = await (await fetch("/api/history?w=" + histWin)).arrayBuffer(); const dv = new DataView(buf);
+  try { const buf = await (await fetch("/api/history?w=" + histWin + (specRx ? "&rx=" + encodeURIComponent(specRx) : ""))).arrayBuffer(); const dv = new DataView(buf);
     const cols = dv.getUint32(0, true), rows = dv.getUint32(4, true);
     hist = {cols, rows, lo: dv.getFloat64(8, true), hi: dv.getFloat64(16, true), times: new Float64Array(buf.slice(24, 24 + rows * 8)), cells: new Uint8Array(buf, 24 + rows * 8)};
   } catch (e) { return; }
@@ -977,7 +1000,32 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
+async function loadReceivers() {
+  let list; try { list = await api("/api/receivers"); } catch (e) { return; }
+  const run = {}; ((status && status.receivers) || []).forEach(r => run[r.name] = r);
+  $("#rxList").innerHTML = list.map(x => { const st = run[x.name] || {};
+    return `<div class="rxbox" data-n="${esc(x.name)}" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
+      <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="mono">${esc(x.name)}</b>
+        <span class="tag ${st.running ? "ok" : st.error ? "warn" : ""}">${st.running ? "running" : st.error ? "error" : "stopped"}</span>
+        <span class="sub mono">${esc(x.device)} · ${esc(x.mode)}</span><span class="spacer" style="flex:1"></span>
+        <button type="button" class="btn sm" data-a="${st.running ? "stop" : "start"}">${st.running ? "Stop" : "Start"}</button>
+        ${x.implicit ? "" : '<button type="button" class="btn sm danger" data-a="del">Delete</button>'}</div>
+      ${st.error && !st.running ? `<div class="hint" style="color:var(--bad,#b3261e);margin:6px 0">${esc(st.error)}</div>` : ""}
+      <textarea class="mono" rows="${Math.max(3, x.over.split("\n").length)}" style="width:100%;margin-top:8px" data-t="1" placeholder="key = value">${esc(x.over)}</textarea>
+      <div style="margin-top:6px"><button type="button" class="btn sm primary" data-a="save">Save receiver</button></div></div>`; }).join("");
+}
+$("#rxList").onclick = async e => {
+  const a = e.target.dataset.a; if (!a) return; const box = e.target.closest(".rxbox"), n = box.dataset.n; let r;
+  if (a === "save") r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent(box.querySelector("textarea").value));
+  else if (a === "del") { if (!confirm("Delete receiver '" + n + "'?")) return; r = await post("/api/receivers/delete?name=" + encodeURIComponent(n)); }
+  else r = await post("/api/" + a + "?rx=" + encodeURIComponent(n));
+  toast(r.ok ? (a === "save" ? "Saved, receivers restarted" : "Done") : r.error || "Failed");
+  await pollStatus(); loadReceivers();
+};
+$("#rxAdd").onclick = async () => { const n = prompt("Receiver name (letters, digits, _ -):", "rx" + (((status && status.receivers) || []).length + 1)); if (!n) return;
+  const r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("device_serial = \n")); toast(r.ok ? "Added" : r.error); await pollStatus(); loadReceivers(); };
 async function loadConfig() {
+  loadReceivers();
   const d = await api("/api/config"); cfgLoaded = d.config; const f = $("#cfgForm");
   $("#fDevice").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#mp3Backend").textContent = d.mp3 === "none" ? "LAME not found — install libmp3lame" : "encoder: " + d.mp3;

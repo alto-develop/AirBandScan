@@ -105,6 +105,7 @@ int main(int argc, char** argv)
     app.store.cleanup(app.cfg.retentionDays, gbToBytes(app.cfg.maxStorageGb));
     app.setStoreRoots(app.cfg);
     app.applyLists(app.cfg);
+    app.refreshReceivers(app.cfg);
 
     if (!app.http.start(app.cfg.httpBind, app.cfg.httpPort,
                         [&app](const HttpRequest& r) { return app.route(r); }, err))

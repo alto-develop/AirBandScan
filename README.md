@@ -304,6 +304,7 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
 | GET | `/api/spectrum` | live spectrum and noise floor |
 | GET | `/api/history?w=N` | activity waterfall (binary) |
 | GET | `/api/recordings?kind=voice\|other\|review\|all&limit&offset&freq=MHz&day=YYYY-MM-DD&sort=score` | list recordings |
+| GET / POST | `/api/receivers` · `/api/receivers/save` (`name`, `over`) · `/api/receivers/delete?name=` · `/api/start?rx=` · `/api/stop?rx=` · `/api/status?rx=` · `/api/spectrum?rx=` | receivers |
 | GET | `/api/days?kind=` · `/api/freqtable` · `/api/lists` | days with counts · per-frequency table · lists |
 | POST | `/api/freq/rule?f=MHz&rule=voice\|ignore\|auto[&label][&purge=1]` · `/api/freq/delete?f=MHz` | frequency rule / delete its recordings |
 | GET / POST | `/api/list/<name>.csv` · `/api/list/<name>` (body = CSV) · `/api/list/<name>/delete` | export / import / delete a list |
@@ -321,7 +322,37 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
 
 ## Several SDRs
 
-One process drives one SDR, so run one instance per dongle. Each instance needs its own
+### Several receivers in one process
+
+Add `[rx NAME]` sections to `airband.conf` (or use **Settings → Receivers**). Every section is a scanner of
+its own that starts from the settings at the top of the file and overrides only what it lists. All receivers
+share one recordings folder, one storage limit, one set of frequency lists and one web page; each recording
+carries the name of the receiver that made it.
+
+```
+device = rtlsdr
+voice_threshold = 0.5
+
+[rx north]
+device_serial = 00000056
+ranges = 118-127
+
+[rx south]
+device_serial = 00000057
+ranges = 127-136
+scan_mode = lists
+active_lists = airports
+```
+
+Anything about the scanner can be overridden (`device`, `device_serial`, `ranges`, `sample_rate`, gains,
+thresholds, `scan_mode`, `active_lists`, `ignored`...). Recordings folder, `lists_dir`, retention and size limit,
+HTTP and satellite settings are global. Overlapping ranges on several receivers are allowed: the same call is
+then recorded once per receiver. The **Spectrum** page has a receiver selector; **Start/Stop** works per
+receiver in Settings. Without any `[rx]` section there is one receiver named `main`.
+
+### One instance per dongle
+
+Alternatively run one process per dongle. Each instance needs its own
 `device_serial`, `http_port` and recordings folder. `max_storage_gb` applies to each instance
 separately, so the limits together must fit on the disk.
 

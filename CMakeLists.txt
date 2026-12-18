@@ -198,3 +198,8 @@ add_executable(freq_registry_test EXCLUDE_FROM_ALL
     tests/freq_registry_test.cpp src/engine/freq_registry.cpp src/util/log.cpp)
 target_include_directories(freq_registry_test PRIVATE src)
 target_link_libraries(freq_registry_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
+# Receiver sections of the config file: ninja -C build config_test && ./build/config_test
+add_executable(config_test EXCLUDE_FROM_ALL tests/config_test.cpp src/engine/config.cpp src/sdr/rtl_tcp_source.cpp src/util/log.cpp)
+target_include_directories(config_test PRIVATE src)
+target_link_libraries(config_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@ struct RecordingInfo
     bool    hasMp3 = false;
     bool    hasSpg = false;
     bool    keep = false;     // protected from rotation and bulk delete
+    std::string rx;           // receiver that recorded it
     std::string label;        // name of the frequency from the lists at record time
     bool    doubtful = false; // not voice, but close: waits in the review queue
     bool    ruleVoice = false;// voice only because the frequency rule says so
@@ -117,6 +119,7 @@ private:
     bool writeMeta(const RecordingInfo& r);
     uint64_t sizeOnDisk(const std::string& id) const;
     bool removeLocked(const std::string& id);
+    std::set<std::string> reserved_; // ids handed out by makeId and not added yet (several receivers)
     static bool inKind(const RecordingInfo& r, int kind);
 
     mutable std::mutex mtx_;

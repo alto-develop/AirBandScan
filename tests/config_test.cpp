@@ -1,0 +1,46 @@
+// Receiver sections in the config file.
+#include "engine/config.h"
+#include <cstdio>
+#include <fstream>
+
+static int failures = 0;
+#define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (0)
+
+int main()
+{
+    const char* path = "config_test.conf";
+    {
+        std::ofstream f(path);
+        f << "device = rtlsdr\nranges = 118-136\nvoice_threshold = 0.5\n\n"
+             "[rx north]\ndevice_serial = 0001\nranges = 118-122\nscan_mode = lists\n\n"
+             "[rx south]\nranges = 123-136\nvoice_threshold = 0.6\n";
+    }
+    Config c;
+    std::string err;
+    CHECK(c.load(path, err));
+    CHECK(c.receivers.size() == 2 && c.receiverNames()[1] == "south");
+    Config n, s;
+    CHECK(c.forReceiver("north", n, err) && n.deviceSerial == "0001" && n.scanMode == "lists" && n.receiverName == "north");
+    CHECK(c.forReceiver("south", s, err) && s.scanMode == "search" && s.voiceThreshold == 0.6 && s.device == "rtlsdr");
+    CHECK(c.voiceThreshold == 0.5);                       // base untouched
+    CHECK(!c.forReceiver("nobody", n, err));
+
+    CHECK(c.save("config_test2.conf"));
+    Config d;
+    CHECK(d.load("config_test2.conf", err) && d.receivers.size() == 2 && d.receivers[0].over.count("device_serial"));
+
+    { std::ofstream f(path); f << "[rx a]\nhttp_port = 9\n"; }
+    CHECK(!Config().load(path, err));                     // global key inside a receiver
+    { std::ofstream f(path); f << "[rx a]\nscan_mode = bogus\n"; }
+    CHECK(!Config().load(path, err));                     // bad value is caught at load
+    { std::ofstream f(path); f << "[rx a]\n[rx a]\n"; }
+    CHECK(!Config().load(path, err));                     // duplicate name
+    { std::ofstream f(path); f << "device = rtlsdr\n"; }
+    Config e;
+    CHECK(e.load(path, err) && e.receiverNames().size() == 1 && e.receiverNames()[0] == "main");
+
+    std::remove(path);
+    std::remove("config_test2.conf");
+    std::printf(failures ? "FAILED\n" : "PASS\n");
+    return failures ? 1 : 0;
+}

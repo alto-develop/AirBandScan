@@ -68,8 +68,9 @@ std::string RecordingStore::makeId(int64_t startMs, double freqHz)
                   (long long)std::llround(freqHz / 1000.0));
     std::string base = id;
     std::string out = base;
-    for (int n = 1; fs::exists(fs::path(root_) / dayDir(out) / (out + ".meta")); ++n)
+    for (int n = 1; reserved_.count(out) || fs::exists(fs::path(root_) / dayDir(out) / (out + ".meta")); ++n)
         out = base + "-" + std::to_string(n);
+    reserved_.insert(out);
     return out;
 }
 
@@ -104,6 +105,7 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     f << "doubtful=" << (r.doubtful ? 1 : 0) << "\n";
     f << "rule_voice=" << (r.ruleVoice ? 1 : 0) << "\n";
     f << "reason=" << r.reason << "\n";
+    f << "rx=" << r.rx << "\n";
     { std::string l = r.label; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; f << "label=" << l << "\n"; }
     return (bool)f;
 }
@@ -147,6 +149,7 @@ void RecordingStore::load()
         r.modDepth = num("mod_depth");
         r.reason = kv["reason"];
         r.label = kv["label"];
+        r.rx = kv["rx"];
         r.keep = kv["keep"] == "1";
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";
@@ -165,6 +168,7 @@ void RecordingStore::load()
 void RecordingStore::add(const RecordingInfo& r)
 {
     std::lock_guard<std::mutex> lk(mtx_);
+    reserved_.erase(r.id);
     writeMeta(r);
     auto pos = std::find_if(items_.begin(), items_.end(),
                             [&](const RecordingInfo& x) { return x.startMs <= r.startMs; });

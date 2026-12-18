@@ -38,7 +38,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"vf\":" << fmt(r.voicedFrac, 2) << ",\"ls\":" << fmt(r.levelSpreadDb, 1)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
-      << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
+      << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
 
@@ -112,6 +112,46 @@ void App::applyLists(const Config& c)
     if (!registry.reload(e)) logWrite("[lists] %s", e.c_str());
 }
 
+Scanner* App::scannerFor(const std::string& name)
+{
+    std::lock_guard<std::mutex> lk(rxMtx);
+    for (auto& r : rxs)
+        if (name.empty() || r->name == name) return r->sc.get();
+    return nullptr;
+}
+
+std::string App::firstReceiver()
+{
+    std::lock_guard<std::mutex> lk(rxMtx);
+    return rxs.empty() ? "" : rxs.front()->name;
+}
+
+// Makes the receiver set match the config; scanners of removed receivers are stopped,
+// the others keep running.
+void App::refreshReceivers(const Config& c)
+{
+    App& a = *this;
+    std::lock_guard<std::mutex> lk(a.rxMtx);
+    auto names = c.receiverNames();
+    std::vector<std::unique_ptr<App::Receiver>> next;
+    for (auto& n : names)
+    {
+        std::unique_ptr<App::Receiver> keep;
+        for (auto& r : a.rxs)
+            if (r && r->name == n) { keep = std::move(r); break; }
+        if (!keep)
+        {
+            keep = std::make_unique<App::Receiver>();
+            keep->name = n;
+            keep->sc = std::make_unique<Scanner>(a.store, a.registry);
+        }
+        next.push_back(std::move(keep));
+    }
+    for (auto& r : a.rxs)
+        if (r) r->sc->stop();   // whatever is left in the old vector was removed
+    a.rxs = std::move(next);
+}
+
 bool App::startScanner(std::string& err)
 {
     std::lock_guard<std::mutex> lk(ctlMtx);
@@ -124,7 +164,67 @@ bool App::startScanner(std::string& err)
     store.setRoot(c.recordingsDir);
     setStoreRoots(c);
     applyLists(c);
-    return scanner.start(c, err);
+    refreshReceivers(c);
+    int ok = 0, total = 0;
+    std::string errs;
+    std::vector<Receiver*> list;
+    {
+        std::lock_guard<std::mutex> l3(rxMtx);
+        for (auto& r : rxs) list.push_back(r.get());
+    }
+    for (auto* r : list)
+    {
+        ++total;
+        Config ec;
+        std::string e;
+        if (!c.forReceiver(r->name, ec, e) || !r->sc->start(ec, e))
+        {
+            r->error = e;
+            errs += (errs.empty() ? "" : "; ") + (total > 1 || list.size() > 1 ? r->name + ": " : std::string()) + e;
+        }
+        else
+        {
+            r->error.clear();
+            ++ok;
+        }
+    }
+    err = errs;
+    return ok > 0 || total == 0;
+}
+
+bool App::startReceiver(const std::string& name, std::string& err)
+{
+    std::lock_guard<std::mutex> lk(ctlMtx);
+    Config c;
+    {
+        std::lock_guard<std::mutex> l2(cfgMtx);
+        c = cfg;
+    }
+    sat.stop();
+    store.setRoot(c.recordingsDir);
+    setStoreRoots(c);
+    applyLists(c);
+    refreshReceivers(c);
+    {
+        std::lock_guard<std::mutex> l3(rxMtx);
+        bool known = false;
+        for (auto& r : rxs) known |= r->name == name;
+        if (!known) { err = "no such receiver: " + name; return false; }
+    }
+    Config ec;
+    if (!c.forReceiver(name, ec, err)) return false;
+    Scanner* sc = scannerFor(name);
+    bool ok = sc && sc->start(ec, err);
+    std::lock_guard<std::mutex> l3(rxMtx);
+    for (auto& r : rxs)
+        if (r->name == name) r->error = ok ? "" : err;
+    return ok;
+}
+
+void App::stopReceiver(const std::string& name)
+{
+    std::lock_guard<std::mutex> lk(ctlMtx);
+    if (Scanner* sc = scannerFor(name)) sc->stop();
 }
 
 bool App::startSat(std::string& err)
@@ -135,7 +235,10 @@ bool App::startSat(std::string& err)
         std::lock_guard<std::mutex> l2(cfgMtx);
         c = cfg;
     }
-    scanner.stop();
+    {
+        std::lock_guard<std::mutex> l3(rxMtx);
+        for (auto& r : rxs) r->sc->stop();
+    }
     setStoreRoots(c);
     return sat.start(c, err);
 }
@@ -143,7 +246,10 @@ bool App::startSat(std::string& err)
 void App::stopAll()
 {
     std::lock_guard<std::mutex> lk(ctlMtx);
-    scanner.stop();
+    {
+        std::lock_guard<std::mutex> l3(rxMtx);
+        for (auto& r : rxs) r->sc->stop();
+    }
     sat.stop();
 }
 
@@ -352,12 +458,57 @@ HttpResponse App::route(const HttpRequest& req)
 
     if (p == "/api/status")
     {
-        Scanner::Status s = scanner.status();
+        // All receivers, plus the full detail of the selected one (?rx=NAME, default the first).
+        std::vector<std::pair<std::string, Scanner::Status>> all;
+        {
+            std::lock_guard<std::mutex> lk(rxMtx);
+            for (auto& r : rxs)
+            {
+                Scanner::Status st = r->sc->status();
+                if (!r->error.empty() && st.error.empty()) st.error = r->error;
+                all.push_back({r->name, std::move(st)});
+            }
+        }
+        std::string want = req.q("rx", "");
+        Scanner::Status s;
+        std::string selName;
+        bool anyRun = false, haveSel = false;
+        std::string firstErr;
+        for (auto& [n, st] : all)
+        {
+            anyRun |= st.running;
+            if (firstErr.empty() && !st.error.empty() && !st.running) firstErr = (all.size() > 1 ? n + ": " : "") + st.error;
+            if (!haveSel && (want.empty() || want == n)) { s = st; selName = n; haveSel = true; }
+        }
+        std::ostringstream rxj;
+        rxj << '[';
+        {
+            bool f1 = true;
+            for (auto& [n, st] : all)
+            {
+                if (!f1) rxj << ',';
+                f1 = false;
+                rxj << "{\"name\":" << jsonEscape(n) << ",\"running\":" << (st.running ? 1 : 0)
+                    << ",\"error\":" << jsonEscape(st.error) << ",\"device\":" << jsonEscape(st.device)
+                    << ",\"fs\":" << fmt(st.fs, 0) << ",\"detections\":" << st.detections
+                    << ",\"windows\":" << st.windows.size() << ",\"window\":" << st.windowIdx << ",\"live\":[";
+                for (size_t i = 0; i < st.live.size(); ++i)
+                {
+                    auto& l = st.live[i];
+                    if (i) rxj << ',';
+                    rxj << "{\"f\":" << fmt(l.freqHz, 1) << ",\"t\":" << l.startMs << ",\"rel\":" << fmt(l.relDb, 1)
+                        << ",\"a\":" << fmt(l.audio, 3) << '}';
+                }
+                rxj << "]}";
+            }
+        }
+        rxj << ']';
         int nv = 0, no = 0, nr = 0;
         store.counts(nv, no, nr);
         std::ostringstream o;
-        o << "{\"version\":" << jsonEscape(AIRBANDSCAN_VERSION)
-          << ",\"running\":" << (s.running ? 1 : 0) << ",\"error\":" << jsonEscape(s.error)
+        o << "{\"version\":" << jsonEscape(AIRBANDSCAN_VERSION) << ",\"receivers\":" << rxj.str()
+          << ",\"rx\":" << jsonEscape(selName)
+          << ",\"running\":" << (anyRun ? 1 : 0) << ",\"error\":" << jsonEscape(firstErr)
           << ",\"device\":" << jsonEscape(s.device) << ",\"fs\":" << fmt(s.fs, 0)
           << ",\"center\":" << fmt(s.centerHz, 0) << ",\"binHz\":" << fmt(s.binHz, 1)
           << ",\"window\":" << s.windowIdx << ",\"windows\":[";
@@ -388,7 +539,9 @@ HttpResponse App::route(const HttpRequest& req)
 
     if (p == "/api/spectrum")
     {
-        Scanner::Spectrum sp = scanner.spectrum();
+        Scanner* sc = scannerFor(req.q("rx", ""));
+        if (!sc) return HttpResponse::text(404, "no such receiver");
+        Scanner::Spectrum sp = sc->spectrum();
         std::ostringstream o;
         o << "{\"valid\":" << (sp.valid ? 1 : 0) << ",\"window\":" << sp.windowIdx
           << ",\"lo\":" << fmt(sp.lo, 0) << ",\"hi\":" << fmt(sp.hi, 0) << ",\"center\":" << fmt(sp.centerHz, 0)
@@ -403,7 +556,8 @@ HttpResponse App::route(const HttpRequest& req)
     if (p == "/api/history")
     {
         Scanner::History h;
-        if (!scanner.history(std::atoi(req.q("w", "0").c_str()), h)) return HttpResponse::text(404, "no such window");
+        Scanner* sc = scannerFor(req.q("rx", ""));
+        if (!sc || !sc->history(std::atoi(req.q("w", "0").c_str()), h)) return HttpResponse::text(404, "no such window");
         // Binary: u32 cols, u32 rows, f64 lo, f64 hi, f64 time[rows], u8 cells[rows*cols]
         uint32_t cols = (uint32_t)h.cols, rows = (uint32_t)h.timeMs.size();
         std::string b;
@@ -583,6 +737,79 @@ HttpResponse App::route(const HttpRequest& req)
         return r;
     }
 
+    // ---- receivers ----
+    if (p == "/api/receivers")
+    {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            c = cfg;
+        }
+        std::ostringstream o;
+        o << '[';
+        bool f1 = true;
+        for (auto& n : c.receiverNames())
+        {
+            Config ec;
+            std::string e;
+            c.forReceiver(n, ec, e);
+            std::string text;
+            for (auto& r : c.receivers)
+                if (r.name == n) text = Config::overToText(r.over);
+            if (!f1) o << ',';
+            f1 = false;
+            o << "{\"name\":" << jsonEscape(n) << ",\"over\":" << jsonEscape(text)
+              << ",\"device\":" << jsonEscape(ec.device + (ec.deviceSerial.empty() ? "" : " #" + ec.deviceSerial))
+              << ",\"mode\":" << jsonEscape(ec.scanMode) << ",\"implicit\":" << (c.receivers.empty() ? 1 : 0) << '}';
+        }
+        o << ']';
+        return HttpResponse::json(o.str());
+    }
+    // POST /api/receivers/save  form: name, over (key = value lines)
+    if (p == "/api/receivers/save" && post)
+    {
+        auto f = req.form();
+        std::string name = f["name"], err;
+        if (!Config::validReceiverName(name))
+            return HttpResponse::json("{\"ok\":0,\"error\":\"name: letters, digits, _ and - (up to 20)\"}", 400);
+        auto over = Config::overFromText(f["over"]);
+        for (auto& [k, v] : over)
+            if (Config::isGlobalKey(k))
+                return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(k + " is a global setting, set it in Settings") + "}", 400);
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            Config c = cfg;
+            if (c.receivers.empty() && name != "main")   // the implicit receiver becomes explicit
+                c.receivers.push_back({"main", {}});
+            bool found = false;
+            for (auto& r : c.receivers)
+                if (r.name == name) { r.over = over; found = true; }
+            if (!found) c.receivers.push_back({name, over});
+            Config tmp;
+            if (!c.forReceiver(name, tmp, err))
+                return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+            cfg = c;
+            if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
+        }
+        bool ok = startActive(err);
+        return HttpResponse::json(std::string("{\"ok\":1,\"started\":") + (ok ? "1" : "0") + ",\"error\":" + jsonEscape(ok ? "" : err) + "}");
+    }
+    if (p == "/api/receivers/delete" && post)
+    {
+        std::string name = req.q("name", ""), err;
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            Config c = cfg;
+            auto it = std::remove_if(c.receivers.begin(), c.receivers.end(), [&](const Config::ReceiverSpec& r) { return r.name == name; });
+            if (it == c.receivers.end()) return HttpResponse::json("{\"ok\":0,\"error\":\"no such receiver\"}", 404);
+            c.receivers.erase(it, c.receivers.end());
+            cfg = c;
+            if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
+        }
+        bool ok = startActive(err);
+        return HttpResponse::json(std::string("{\"ok\":1,\"started\":") + (ok ? "1" : "0") + ",\"error\":" + jsonEscape(ok ? "" : err) + "}");
+    }
+
     if (p == "/api/config")
     {
         if (post)
@@ -651,12 +878,14 @@ HttpResponse App::route(const HttpRequest& req)
     if (p == "/api/start" && post)
     {
         std::string err;
-        bool ok = startActive(err);
+        std::string rxn = req.q("rx", "");
+        bool ok = rxn.empty() ? startActive(err) : startReceiver(rxn, err);
         return HttpResponse::json(std::string("{\"ok\":") + (ok ? "1" : "0") + ",\"error\":" + jsonEscape(err) + "}");
     }
     if (p == "/api/stop" && post)
     {
-        stopScanner();
+        if (!req.q("rx", "").empty()) stopReceiver(req.q("rx", ""));
+        else stopScanner();
         return HttpResponse::json("{\"ok\":1}");
     }
 

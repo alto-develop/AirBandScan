@@ -1000,6 +1000,11 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
+const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate"]);
+const rxKeys = () => Object.keys(cfgLoaded || {}).filter(k => !GLOBAL_KEYS.has(k)).sort().map(k => `<option value="${k}">${k}${k === "ppm" ? " (frequency correction)" : ""}</option>`).join("");
+$("#rxList").onchange = e => { const s = e.target; if (!s.dataset.addkey || !s.value) return; const ta = s.closest(".rxbox").querySelector("textarea"), k = s.value;
+  if (!new RegExp("^\\s*" + k + "\\s*=", "m").test(ta.value)) ta.value = ta.value.replace(/\n*$/, "\n") + k + " = " + (cfgLoaded[k] ?? "") + "\n";
+  s.value = ""; ta.focus(); };
 async function loadReceivers() {
   let list; try { list = await api("/api/receivers"); } catch (e) { return; }
   const run = {}; ((status && status.receivers) || []).forEach(r => run[r.name] = r);
@@ -1011,6 +1016,7 @@ async function loadReceivers() {
         <button type="button" class="btn sm" data-a="${st.running ? "stop" : "start"}">${st.running ? "Stop" : "Start"}</button>
         ${x.implicit ? "" : '<button type="button" class="btn sm danger" data-a="del">Delete</button>'}</div>
       ${st.error && !st.running ? `<div class="hint" style="color:var(--bad,#b3261e);margin:6px 0">${esc(st.error)}</div>` : ""}
+      <div style="margin-top:8px"><select class="sm" data-addkey="1" title="Add a setting that differs for this receiver"><option value="">+ add a setting…</option>${rxKeys()}</select></div>
       <textarea class="mono" rows="${Math.max(3, x.over.split("\n").length)}" style="width:100%;margin-top:8px" data-t="1" placeholder="key = value">${esc(x.over)}</textarea>
       <div style="margin-top:6px"><button type="button" class="btn sm primary" data-a="save">Save receiver</button></div></div>`; }).join("");
 }
@@ -1025,8 +1031,7 @@ $("#rxList").onclick = async e => {
 $("#rxAdd").onclick = async () => { const n = prompt("Receiver name (letters, digits, _ -):", "rx" + (((status && status.receivers) || []).length + 1)); if (!n) return;
   const r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("device = " + $("#rxNewDev").value + "\ndevice_serial = \n")); toast(r.ok ? "Added" : r.error); await pollStatus(); loadReceivers(); };
 async function loadConfig() {
-  loadReceivers();
-  const d = await api("/api/config"); cfgLoaded = d.config; const f = $("#cfgForm");
+  const d = await api("/api/config"); cfgLoaded = d.config; loadReceivers(); const f = $("#cfgForm");
   $("#fDevice").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#rxNewDev").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#mp3Backend").textContent = d.mp3 === "none" ? "LAME not found — install libmp3lame" : "encoder: " + d.mp3;

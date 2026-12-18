@@ -344,7 +344,7 @@ scan_mode = lists
 active_lists = airports
 ```
 
-Anything about the scanner can be overridden (`device`, `device_serial`, `ranges`, `sample_rate`, gains,
+Anything about the scanner can be overridden (`device`, `device_serial`, `ppm` (frequency correction, per dongle), `ranges`, `sample_rate`, gains,
 thresholds, `scan_mode`, `active_lists`, `ignored`...). Recordings folder, `lists_dir`, retention and size limit,
 HTTP and satellite settings are global. Overlapping ranges on several receivers are allowed: the same call is
 then recorded once per receiver. The **Spectrum** page has a receiver selector; **Start/Stop** works per

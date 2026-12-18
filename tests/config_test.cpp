@@ -12,7 +12,7 @@ int main()
     {
         std::ofstream f(path);
         f << "device = rtlsdr\nranges = 118-136\nvoice_threshold = 0.5\n\n"
-             "[rx north]\ndevice_serial = 0001\nranges = 118-122\nscan_mode = lists\n\n"
+             "[rx north]\ndevice_serial = 0001\nppm = -1.5\nranges = 118-122\nscan_mode = lists\n\n"
              "[rx south]\nranges = 123-136\nvoice_threshold = 0.6\n";
     }
     Config c;
@@ -22,6 +22,7 @@ int main()
     Config n, s;
     CHECK(c.forReceiver("north", n, err) && n.deviceSerial == "0001" && n.scanMode == "lists" && n.receiverName == "north");
     CHECK(c.forReceiver("south", s, err) && s.scanMode == "search" && s.voiceThreshold == 0.6 && s.device == "rtlsdr");
+    CHECK(n.ppm == -1.5 && s.ppm == 0.0);                  // ppm can differ per receiver
     CHECK(c.voiceThreshold == 0.5);                       // base untouched
     CHECK(!c.forReceiver("nobody", n, err));
 

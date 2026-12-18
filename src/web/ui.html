@@ -186,6 +186,10 @@ table.ft td.num{text-align:right}
 table.ft .acts{display:flex;gap:4px;flex-wrap:wrap}
 .tag.ok{background:var(--ok-bg,var(--chip));color:var(--ok,var(--chip-ink))}
 .tablewrap{overflow-x:auto}
+table.ft th[data-s]{cursor:pointer;user-select:none}
+table.ft th[data-s]:hover{color:var(--ink,inherit)}
+table.ft th.sorted::after{content:" ▲"}
+table.ft th.sorted.desc::after{content:" ▼"}
 .kbd{font-family:var(--mono,monospace);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px}
 </style>
 </head>
@@ -295,7 +299,7 @@ table.ft .acts{display:flex;gap:4px;flex-wrap:wrap}
       <div class="pbody">
         <div class="sub" style="margin-bottom:10px">Signals the classifier is unsure about, best score first.
           Keys: <span class="kbd">J</span>/<span class="kbd">K</span> next / previous · <span class="kbd">Space</span> play ·
-          <span class="kbd">V</span> voice · <span class="kbd">X</span> not voice · <span class="kbd">D</span> delete · <span class="kbd">S</span> keep</div>
+          <span class="kbd">V</span> voice · <span class="kbd">X</span> not voice · <span class="kbd">D</span> delete · <span class="kbd">S</span> keep · <span class="kbd">I</span> ignore frequency</div>
         <div class="cards" id="rList"></div>
         <div class="pager" id="rPager" hidden></div>
       </div>
@@ -320,8 +324,8 @@ table.ft .acts{display:flex;gap:4px;flex-wrap:wrap}
           <div class="sub" style="margin-bottom:10px">One row per frequency (±4 kHz). <b>Voice always</b> makes this frequency count as voice in future recordings and
             re-labels the existing ones. <b>Ignore</b> stops recording it (interference, data). Rules are saved as CSV lists.</div>
           <div class="tablewrap"><table class="ft"><thead><tr>
-            <th>MHz</th><th>Label</th><th class="num">Voice</th><th class="num">Doubtful</th><th class="num">Not voice</th>
-            <th class="num">Time</th><th class="num">Avg score</th><th>Last heard</th><th>Rule</th><th>Hint</th><th></th>
+            <th data-s="f">MHz</th><th data-s="label">Label</th><th class="num" data-s="voice">Voice</th><th class="num" data-s="doubtful">Doubtful</th><th class="num" data-s="other">Not voice</th>
+            <th class="num" data-s="dur">Time</th><th class="num" data-s="avg">Avg score</th><th data-s="last">Last heard</th><th data-s="rule">Rule</th><th data-s="hint">Hint</th><th></th>
           </tr></thead><tbody id="ftBody"></tbody></table></div>
         </div>
       </div>
@@ -724,6 +728,7 @@ function cardHtml(r, review) {
             <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
             <button class="btn sm" data-act="keep" title="Protect from rotation and bulk delete">${r.k ? "★ Kept" : "☆ Keep"}</button>
             <button class="btn sm" data-act="voice" title="Move to voice recordings">${review ? "Voice" : "It's voice"}</button>
+            <button class="btn sm" data-act="ignore" title="Never record this frequency again (interference, data)">Ignore</button>
             ${review ? '<button class="btn sm" data-act="notvoice" title="Move to not decoded">Not voice</button><button class="btn sm" data-act="always" title="Always treat this frequency as voice">Voice always</button>' : ""}
             <button class="btn sm danger" data-act="del" title="Delete">${ICON.del}</button>
           </span></div>
@@ -737,6 +742,10 @@ function cardWire(c, r, review) {
   c.querySelector('[data-act="voice"]').onclick = async () => { await post(`/api/rec/${r.id}/voice?v=1`); toast("Moved to voice recordings"); pollStatus(); };
   const nv = c.querySelector('[data-act="notvoice"]'); if (nv) nv.onclick = async () => { await post(`/api/rec/${r.id}/voice?v=0`); toast("Moved to not decoded"); pollStatus(); };
   const al = c.querySelector('[data-act="always"]'); if (al) al.onclick = async () => { const x = await post(`/api/freq/rule?f=${(r.f / 1e6).toFixed(5)}&rule=voice`); toast(x.ok ? "Rule saved, " + x.changed + " recording(s) moved to voice" : x.error); pollStatus(); };
+  c.querySelector('[data-act="ignore"]').onclick = async () => {
+    const purge = confirm("Ignore " + fmtF(r.f) + " MHz from now on.\n\nOK = also delete its existing recordings (Keep ones stay)\nCancel = keep them, just stop recording");
+    const x = await post(`/api/freq/rule?f=${(r.f / 1e6).toFixed(5)}&rule=ignore${purge ? "&purge=1" : ""}`);
+    toast(x.ok ? "Ignored " + fmtF(r.f) + " MHz" + (purge ? " · " + x.changed + " deleted" : "") : x.error); pollStatus(); };
   c.querySelector('[data-act="del"]').onclick = async () => { if (r.k && !confirm("This recording is marked Keep. Delete it?")) return; if (playingId === r.id) { player.pause(); playingId = null; } await post(`/api/rec/${r.id}/delete`); pollStatus(); };
   return sp;
 }
@@ -794,7 +803,7 @@ addEventListener("keydown", e => {
   if (k === "j") { rSel = Math.min(rItems.length - 1, rSel + 1); markSel(true); }
   else if (k === "k") { rSel = Math.max(0, rSel - 1); markSel(true); }
   else if (k === " ") { playRec(r.id); }
-  else if (k === "v") act("voice"); else if (k === "x") act("notvoice"); else if (k === "d") act("del"); else if (k === "s") act("keep");
+  else if (k === "v") act("voice"); else if (k === "x") act("notvoice"); else if (k === "d") act("del"); else if (k === "s") act("keep"); else if (k === "i") act("ignore");
   else return;
   e.preventDefault();
 });
@@ -806,11 +815,26 @@ async function loadFreqTable() {
   try { ftRows = await api("/api/freqtable"); } catch (e) { return; }
   renderFreqTable();
 }
+// Sort by a clicked column; default = suggestions first, then doubtful, then busiest.
+let ftSort = {k: "", desc: false};
+const RULE_ORDER = {"": 0, auto: 1, voice: 2, ignore: 3};   // unreviewed first when ascending
+function ftCmp(a, b) {
+  const k = ftSort.k; if (!k) return (!!b.hint - !!a.hint) || (b.doubtful - a.doubtful) || (b.n - a.n) || (a.f - b.f);
+  let r;
+  if (k === "label" || k === "hint") r = (a[k] || "").localeCompare(b[k] || "");
+  else if (k === "rule") r = (RULE_ORDER[a.rule || ""] - RULE_ORDER[b.rule || ""]);
+  else r = (a[k] || 0) - (b[k] || 0);
+  return (ftSort.desc ? -r : r) || (a.f - b.f);
+}
+document.addEventListener("click", e => { const h = e.target.closest("table.ft th[data-s]"); if (!h) return;
+  const k = h.dataset.s; ftSort = ftSort.k === k ? (ftSort.desc ? {k: "", desc: false} : {k, desc: true}) : {k, desc: k === "f" || k === "label" || k === "rule" || k === "hint" ? false : true};
+  renderFreqTable(); });
 function renderFreqTable() {
   const m = $("#ftFilter").value;
   const rows = ftRows.filter(x => m === "all" || (m === "hint" && x.hint) || (m === "review" && x.doubtful) ||
     (m === "voice" && x.rule === "voice") || (m === "ignore" && x.rule === "ignore") || (m === "none" && !x.rule))
-    .sort((a, b) => (!!b.hint - !!a.hint) || (b.doubtful - a.doubtful) || (b.n - a.n) || (a.f - b.f));
+    .sort(ftCmp);
+  document.querySelectorAll("table.ft th[data-s]").forEach(h => { h.classList.toggle("sorted", h.dataset.s === ftSort.k); h.classList.toggle("desc", h.dataset.s === ftSort.k && ftSort.desc); });
   $("#ftTotal").textContent = ftRows.length + " frequencies";
   const hintText = {interference: "looks like interference", voice: "looks like voice"};
   $("#ftBody").innerHTML = rows.map(x => `<tr data-f="${x.f}">

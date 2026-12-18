@@ -96,6 +96,12 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
     std::istringstream in(text);
     std::string line;
     int no = 0;
+    // Column positions: freq, label, modulation, bandwidth, rule. A header row
+    // (names in any order) overrides the default order.
+    int col[5] = {0, 1, 2, 3, 4};
+    bool firstRow = true;
+    auto at = [&](const std::vector<std::string>& f, int k) -> std::string
+    { return col[k] >= 0 && col[k] < (int)f.size() ? f[col[k]] : std::string(); };
     while (std::getline(in, line))
     {
         ++no;
@@ -104,10 +110,32 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
         if (t.empty() || t[0] == '#') continue;
         auto f = splitCsv(t);
         double v = 0;
-        if (!toDouble(f[0], v))
+        const bool first = firstRow;
+        firstRow = false;
+        if (first && !toDouble(f[0], v))
         {
-            if (out.empty() && no <= 2) continue; // header row
-            err = "line " + std::to_string(no) + ": bad frequency '" + f[0] + "'";
+            // header row: map known names, ignore the rest
+            int nc[5] = {-1, -1, -1, -1, -1};
+            for (int i = 0; i < (int)f.size(); ++i)
+            {
+                std::string n = lower(trim(f[i]));
+                if (n == "freq" || n == "freq_mhz" || n == "frequency" || n == "mhz") nc[0] = i;
+                else if (n == "label" || n == "name" || n == "description") nc[1] = i;
+                else if (n == "modulation" || n == "mod") nc[2] = i;
+                else if (n == "bandwidth_hz" || n == "bandwidth" || n == "bw") nc[3] = i;
+                else if (n == "rule") nc[4] = i;
+            }
+            if (nc[0] < 0)
+            {
+                err = "line " + std::to_string(no) + ": header has no frequency column (freq_mhz)";
+                return false;
+            }
+            for (int k = 0; k < 5; ++k) col[k] = nc[k];
+            continue;
+        }
+        if (!toDouble(at(f, 0), v))
+        {
+            err = "line " + std::to_string(no) + ": bad frequency '" + at(f, 0) + "'";
             return false;
         }
         FreqEntry e;
@@ -118,24 +146,25 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
             err = "line " + std::to_string(no) + ": frequency out of range";
             return false;
         }
-        if (f.size() > 1) e.label = f[1];
-        if (f.size() > 2) e.modulation = lower(f[2]) == "fm" ? "nfm" : lower(f[2]);
+        e.label = at(f, 1);
+        e.modulation = lower(trim(at(f, 2)));
+        if (e.modulation == "fm") e.modulation = "nfm";
         if (e.modulation != "" && e.modulation != "am" && e.modulation != "nfm")
         {
             err = "line " + std::to_string(no) + ": modulation must be am or nfm";
             return false;
         }
-        if (f.size() > 3 && !f[3].empty())
+        if (!trim(at(f, 3)).empty())
         {
             double bw = 0;
-            if (!toDouble(f[3], bw) || bw < 0 || bw > 50000)
+            if (!toDouble(at(f, 3), bw) || bw < 0 || bw > 50000)
             {
                 err = "line " + std::to_string(no) + ": bad bandwidth";
                 return false;
             }
             e.bandwidthHz = (int)bw;
         }
-        if (f.size() > 4 && !f[4].empty()) e.rule = lower(f[4]);
+        if (!trim(at(f, 4)).empty()) e.rule = lower(trim(at(f, 4)));
         if (e.rule != "auto" && e.rule != "voice" && e.rule != "ignore")
         {
             err = "line " + std::to_string(no) + ": rule must be auto, voice or ignore";

@@ -38,7 +38,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"vf\":" << fmt(r.voicedFrac, 2) << ",\"ls\":" << fmt(r.levelSpreadDb, 1)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
-      << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
+      << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
 

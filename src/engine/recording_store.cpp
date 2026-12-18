@@ -104,6 +104,7 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     f << "doubtful=" << (r.doubtful ? 1 : 0) << "\n";
     f << "rule_voice=" << (r.ruleVoice ? 1 : 0) << "\n";
     f << "reason=" << r.reason << "\n";
+    { std::string l = r.label; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; f << "label=" << l << "\n"; }
     return (bool)f;
 }
 
@@ -145,6 +146,7 @@ void RecordingStore::load()
         r.levelSpreadDb = num("level_spread_db");
         r.modDepth = num("mod_depth");
         r.reason = kv["reason"];
+        r.label = kv["label"];
         r.keep = kv["keep"] == "1";
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";

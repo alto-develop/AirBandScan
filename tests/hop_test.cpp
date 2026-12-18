@@ -74,14 +74,14 @@ int main()
         RecordingStore::Query q2;
         int t2 = 0;
         auto it2 = st2.list(q2, t2);
-        bool a = false, b = false, d = false;
+        bool a = false, b = false, d = false, lblBad = false;
         for (auto& r : it2)
         {
             if (std::fabs(r.freqHz - 118.5e6) < 1000) a = true;
-            if (std::fabs(r.freqHz - 120.1e6) < 1000) b = true;
+            if (std::fabs(r.freqHz - 120.1e6) < 1000) { b = true; if (r.label != "Test") lblBad = true; }
             if (std::fabs(r.freqHz - 121.7e6) < 1000) d = true;
         }
-        const bool good = std::string(mode) == "lists" ? (!a && b && !d) : (a && !b && d);
+        const bool good = !lblBad && (std::string(mode) == "lists" ? (!a && b && !d) : (a && !b && d));
         std::printf("mode %s: 118.5=%d 120.1=%d 121.7=%d -> %s\n", mode, a, b, d, good ? "PASS" : "FAIL");
         if (!good) rc = 1;
     }

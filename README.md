@@ -288,6 +288,9 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
 * **Lists** are plain CSV files in `lists_dir` (`freq_mhz,label,modulation,bandwidth_hz,rule`; rule is
   `auto`, `voice` or `ignore`). The buttons write `known.csv` and `interference.csv`; import/export your own
   lists on the Frequencies page. Files edited by hand are picked up within a few seconds.
+  With a header row the columns may be in any order (`freq_mhz`, `label`, `modulation`, `bandwidth_hz`, `rule`;
+  other columns are ignored). `modulation` (`am`/`nfm`) and `bandwidth_hz` override the global settings for
+  that channel, empty means "use the global value". The `label` is stored with each recording and shown next to it.
 * **Scan mode** (per receiver): `search` records everything except ignored frequencies; `lists` records only the
   frequencies of the active lists (the scan ranges are replaced by windows packed around them); `new` searches
   but skips what is already listed.

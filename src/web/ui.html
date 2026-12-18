@@ -659,7 +659,7 @@ async function loadVoice(reset) {
     const row = el("div", "rec" + (isUpdate && !prevIds.has(r.id) ? " fresh" : "")); row.dataset.rec = r.id;
     row.innerHTML = `<button class="play" title="Play">${ICON.play}</button>
       <div class="time mono">${fmtTime(r.t)}<small>${ago(r.t)}</small></div>
-      <div class="freq mono">${fmtF(r.f)}<small>${fmtDur(r.d)} · +${Math.round(r.pk)} dB</small></div>
+      <div class="freq mono">${fmtF(r.f)}<small>${r.lb ? esc(r.lb) + " · " : ""}${fmtDur(r.d)} · +${Math.round(r.pk)} dB</small></div>
       <div class="wave" title="Click to seek"><canvas></canvas><div class="prog"></div></div>
       <div class="acts">
         <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
@@ -693,7 +693,7 @@ let oItems = [], oLimit = 30, rItems = [], rPage = 0, rSel = 0;
 function cardHtml(r, review) {
   return `<div class="spg"><canvas></canvas><span class="ax mono"></span><div class="prog"></div></div>
       <div class="info">
-        <div class="row"><b class="mono" style="font-size:15px">${fmtF(r.f)} MHz</b><span class="mono" style="color:var(--muted)">${dayLabel(r.t)} ${fmtTime(r.t)} · ${fmtDur(r.d)}</span></div>
+        <div class="row"><b class="mono" style="font-size:15px">${fmtF(r.f)} MHz</b>${r.lb ? `<span class="tag">${esc(r.lb)}</span>` : ""}<span class="mono" style="color:var(--muted)">${dayLabel(r.t)} ${fmtTime(r.t)} · ${fmtDur(r.d)}</span></div>
         <div class="reason">${esc(r.r)}</div>
         <div class="row"><span class="tag warn" title="voiced ${r.vf} · spread ${r.ls} dB · modulation ${r.md}">score ${r.s.toFixed(2)} · +${Math.round(r.pk)} dB</span>
           <span class="acts">

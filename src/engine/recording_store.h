@@ -32,6 +32,7 @@ struct RecordingInfo
     bool    hasMp3 = false;
     bool    hasSpg = false;
     bool    keep = false;     // protected from rotation and bulk delete
+    std::string label;        // name of the frequency from the lists at record time
     bool    doubtful = false; // not voice, but close: waits in the review queue
     bool    ruleVoice = false;// voice only because the frequency rule says so
     uint64_t bytes = 0;       // size of all files (not stored in .meta)

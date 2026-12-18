@@ -1,6 +1,7 @@
 // CSV lists, +-4 kHz matching and the rules written by the web UI.
 #include "engine/freq_registry.h"
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -25,6 +26,14 @@ int main()
     CHECK(v[0].label == "Tower, Warsaw" && v[0].bandwidthHz == 3500 && v[0].rule == "voice");
     CHECK(v[1].freqHz == 131550000.0 && v[1].rule == "ignore");     // Hz and ';' accepted
     CHECK(v[2].rule == "auto");
+    // header decides the column order; unknown columns are ignored
+    {
+        std::vector<FreqEntry> w; std::string e2;
+        CHECK(FreqRegistry::parseCsv("label,note,rule,bandwidth_hz,modulation,freq_mhz\nTower,x,voice,6000,fm,134.475\n", "t", w, e2));
+        CHECK(w.size() == 1 && w[0].label == "Tower" && w[0].rule == "voice" && w[0].bandwidthHz == 6000 &&
+              w[0].modulation == "nfm" && std::fabs(w[0].freqHz - 134.475e6) < 1);
+        CHECK(!FreqRegistry::parseCsv("label,rule\nx,voice\n", "t", w, e2));   // no frequency column
+    }
     CHECK(!FreqRegistry::parseCsv("134.475,x,usb\n", "t", v, err));  // USB is not supported yet
     CHECK(!FreqRegistry::parseCsv("134.475,x,am,,maybe\n", "t", v, err));
     CHECK(!FreqRegistry::parseCsv("abc,x\n134.0\n", "t", v, err) || true);

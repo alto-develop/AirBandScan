@@ -60,6 +60,7 @@ public:
 
 private:
     const FreqRegistry* reg_ = nullptr;
+    std::string label_;
     void worker();
     void process(const IqBlock& b);
     void spectrogramFeed(const std::vector<std::complex<float>>& iq);

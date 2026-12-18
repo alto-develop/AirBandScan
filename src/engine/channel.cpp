@@ -65,7 +65,19 @@ Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
     : reg_(reg), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
       firstSample_(firstSample), startMs_(startMs), lastActive_(firstSample)
 {
-    dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz, cfg.channelBwHz, cfg.modulation == "nfm");
+    // A list entry can set modulation, bandwidth and a label for its channel;
+    // empty fields fall back to the global settings.
+    double bw = cfg.channelBwHz;
+    bool nfm = cfg.modulation == "nfm";
+    FreqEntry fe;
+    if (reg_ && reg_->find(freqHz, fe))
+    {
+        if (fe.modulation == "nfm") nfm = true;
+        else if (fe.modulation == "am") nfm = false;
+        if (fe.bandwidthHz > 0) bw = fe.bandwidthHz;
+        label_ = fe.label;
+    }
+    dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz, bw, nfm);
     nextSample_ = firstSample;
     thread_ = std::thread([this] { worker(); });
 }
@@ -265,6 +277,7 @@ void Channel::finish()
     r.peakDb = peakDb_;
     r.levelDbfs = levelN_ ? levelSum_ / levelN_ : 0.0;
     r.voice = v.voice;
+    r.label = label_;
     r.doubtful = doubtful;
     r.ruleVoice = ruleVoice;
     r.score = v.score;

@@ -689,7 +689,7 @@ async function loadVoice(reset) {
       <div class="freq mono">${fmtF(r.f)}<small>${r.lb ? esc(r.lb) + " · " : ""}${multiRx() && r.rx ? esc(r.rx) + " · " : ""}${fmtDur(r.d)} · +${Math.round(r.pk)} dB</small></div>
       <div class="wave" title="Click to seek"><canvas></canvas><div class="prog"></div></div>
       <div class="acts">
-        <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
+        <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
         <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
         <a class="btn sm" href="/rec/${r.id}.wav?dl=1" title="Download WAV">${ICON.dl}WAV</a>
         <button class="btn sm" data-act="keep" title="Protect from rotation and bulk delete">${r.k ? "★ Kept" : "☆ Keep"}</button>
@@ -722,7 +722,7 @@ function cardHtml(r, review) {
       <div class="info">
         <div class="row"><b class="mono" style="font-size:15px">${fmtF(r.f)} MHz</b>${r.lb ? `<span class="tag">${esc(r.lb)}</span>` : ""}${multiRx() && r.rx ? `<span class="tag">${esc(r.rx)}</span>` : ""}<span class="mono" style="color:var(--muted)">${dayLabel(r.t)} ${fmtTime(r.t)} · ${fmtDur(r.d)}</span></div>
         <div class="reason">${esc(r.r)}</div>
-        <div class="row"><span class="tag warn" title="voiced ${r.vf} · spread ${r.ls} dB · modulation ${r.md}">score ${r.s.toFixed(2)} · +${Math.round(r.pk)} dB</span>
+        <div class="row"><span class="tag warn" title="voiced ${r.vf} · spread ${r.ls} dB · modulation ${r.md}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}">score ${r.s.toFixed(2)} · +${Math.round(r.pk)} dB</span>
           <span class="acts">
             <button class="play" style="width:30px;height:30px" title="Listen">${ICON.play}</button>
             <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
@@ -836,11 +836,11 @@ function renderFreqTable() {
     .sort(ftCmp);
   document.querySelectorAll("table.ft th[data-s]").forEach(h => { h.classList.toggle("sorted", h.dataset.s === ftSort.k); h.classList.toggle("desc", h.dataset.s === ftSort.k && ftSort.desc); });
   $("#ftTotal").textContent = ftRows.length + " frequencies";
-  const hintText = {interference: "looks like interference", voice: "looks like voice"};
+  const hintText = {interference: "looks like interference", voice: "looks like voice", digital: "noise-like spectrum: digital mode or noise?", steady: "steady carrier or tone, long: stuck transmitter or spur?"};
   $("#ftBody").innerHTML = rows.map(x => `<tr data-f="${x.f}">
     <td class="mono"><a href="#voice" data-go="1">${fmtF(x.f)}</a></td><td>${esc(x.label || "")}</td>
     <td class="num">${x.voice}</td><td class="num">${x.doubtful}</td><td class="num">${x.other}</td>
-    <td class="num">${x.dur ? fmtDur(x.dur) : "—"}</td><td class="num">${x.n ? x.avg.toFixed(2) : "—"}</td><td>${rel(x.last)}</td>
+    <td class="num">${x.dur ? fmtDur(x.dur) : "—"}</td><td class="num" title="${x.hf >= 0 ? "avg energy above 2.5 kHz " + x.hf + " · spectral flatness " + x.fl : "no spectral data"}">${x.n ? x.avg.toFixed(2) : "—"}</td><td>${rel(x.last)}</td>
     <td>${x.rule ? `<span class="tag ${x.rule === "voice" ? "ok" : "warn"}" title="${esc(x.list)}">${x.rule}</span>` : ""}</td>
     <td>${x.hint ? `<span class="tag warn">${hintText[x.hint] || x.hint}</span>` : ""}</td>
     <td><div class="acts"><button class="btn sm" data-a="voice">Voice always</button><button class="btn sm" data-a="ignore">Ignore</button>

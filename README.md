@@ -296,6 +296,16 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
   but skips what is already listed.
 * The Voice page can be browsed by **day** and **frequency** with pages instead of an ever-growing list.
 
+### Extra classifier features (recorded, not used for the decision)
+
+Every recording also stores three measurements in its `.meta` and API record: `hf_ratio` (share of audio energy
+above 2.5 kHz), `flatness` (spectral flatness 0.3-3.4 kHz; 0 = harmonic, 1 = white noise) and `steady_frac` (share
+of frames within 1.5 dB of the median loudness; a held tone or carrier is close to 1). White noise gives
+`hf_ratio` about 0.38, voice usually well below. They show in the tooltip of the score tag, and the Frequencies
+page uses them for two extra hints: *noise-like spectrum* (digital mode or noise?) and *steady carrier or tone*
+(stuck transmitter or spur?). The thresholds are first guesses that have not been tuned on real recordings:
+use the To review queue to confirm or reject, then adjust before letting these features change decisions.
+
 ## Monitoring: Prometheus and Grafana
 
 `GET /metrics` returns Prometheus text format: per receiver `airbandscan_receiver_up`, `_sample_rate_hz`,

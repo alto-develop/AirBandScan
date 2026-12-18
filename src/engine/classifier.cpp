@@ -14,6 +14,49 @@ constexpr int kLagMax = 100;  //  80 Hz
 
 double clamp01(double v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
+// Power spectrum of 256 samples (Hann), bins 0..128, 31.25 Hz each.
+void powerSpectrum256(const float* x, double* pw)
+{
+    constexpr int N = 256;
+    static double hann[N];
+    static bool init = false;
+    if (!init)
+    {
+        for (int i = 0; i < N; ++i) hann[i] = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / N);
+        init = true;
+    }
+    double re[N], im[N] = {};
+    for (int i = 0; i < N; ++i) re[i] = x[i] * hann[i];
+    // iterative radix-2 FFT
+    for (int i = 1, j = 0; i < N; ++i)
+    {
+        int bit = N >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { std::swap(re[i], re[j]); std::swap(im[i], im[j]); }
+    }
+    for (int len = 2; len <= N; len <<= 1)
+    {
+        const double ang = -2.0 * M_PI / len;
+        const double wr = std::cos(ang), wi = std::sin(ang);
+        for (int i = 0; i < N; i += len)
+        {
+            double cr = 1.0, ci = 0.0;
+            for (int k = 0; k < len / 2; ++k)
+            {
+                const int a = i + k, b = i + k + len / 2;
+                const double tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+                re[b] = re[a] - tr; im[b] = im[a] - ti;
+                re[a] += tr; im[a] += ti;
+                const double nr = cr * wr - ci * wi;
+                ci = cr * wi + ci * wr;
+                cr = nr;
+            }
+        }
+    }
+    for (int k = 0; k <= N / 2; ++k) pw[k] = re[k] * re[k] + im[k] * im[k];
+}
+
 } // namespace
 
 VoiceVerdict classifyVoice(const std::vector<float>& a, const std::vector<float>& carrier,
@@ -35,6 +78,8 @@ VoiceVerdict classifyVoice(const std::vector<float>& a, const std::vector<float>
     std::vector<double> frameDb, pitches;
     int frames = 0, voiced = 0;
     double modSum = 0.0;
+    double hfSum = 0.0, totSum = 0.0, flatSum = 0.0;
+    int flatN = 0;
 
     for (int start = 0; start + kWin + kLagMax <= n; start += kHop)
     {
@@ -55,6 +100,21 @@ VoiceVerdict classifyVoice(const std::vector<float>& a, const std::vector<float>
 
         if (rms < 0.02) // essentially unmodulated
             continue;
+
+        {   // spectral balance and flatness of this frame
+            double pw[129];
+            powerSpectrum256(x, pw);
+            double hf = 0.0, tot = 0.0, lg = 0.0, ar = 0.0;
+            for (int k = 1; k <= 127; ++k) tot += pw[k];
+            for (int k = 80; k <= 127; ++k) hf += pw[k];          // >= 2.5 kHz
+            for (int k = 10; k <= 108; ++k) { lg += std::log(pw[k] + 1e-12); ar += pw[k]; }
+            if (tot > 0.0 && ar > 0.0)
+            {
+                hfSum += hf; totSum += tot;
+                flatSum += std::exp(lg / 99.0) / (ar / 99.0);
+                ++flatN;
+            }
+        }
 
         // Normalised autocorrelation over the pitch lag range.
         double r[kLagMax + 1] = {};
@@ -99,6 +159,17 @@ VoiceVerdict classifyVoice(const std::vector<float>& a, const std::vector<float>
     double p20 = s[(size_t)(0.20 * (s.size() - 1))];
     double p90 = s[(size_t)(0.90 * (s.size() - 1))];
     v.levelSpreadDb = p90 - p20;
+    {
+        const double med = s[s.size() / 2];
+        int near = 0;
+        for (double d : frameDb) near += std::fabs(d - med) <= 1.5;
+        v.steadyFrac = (double)near / frameDb.size();
+    }
+    if (flatN >= 3 && totSum > 0.0)
+    {
+        v.hfRatio = hfSum / totSum;
+        v.flatness = flatSum / flatN;
+    }
 
     // Speech intonation moves the pitch around; a tone (test tone, ELT
     // sweep step, carrier with hum) keeps it fixed.

@@ -38,6 +38,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"vf\":" << fmt(r.voicedFrac, 2) << ",\"ls\":" << fmt(r.levelSpreadDb, 1)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
+      << ",\"hf\":" << fmt(r.hfRatio, 2) << ",\"fl\":" << fmt(r.flatness, 2) << ",\"sf\":" << fmt(r.steadyFrac, 2)
       << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
@@ -717,13 +718,20 @@ HttpResponse App::route(const HttpRequest& req)
             std::string hint;
             if (!e || e->rule == "auto")
             {
-                if (s && s->other >= 5 && s->voice == 0 && s->doubtful == 0 && avg < 0.2) hint = "interference";
+                const double hf = s && s->featN ? s->hfSum / s->featN : -1, fl = s && s->featN ? s->flatSum / s->featN : -1,
+                             st = s && s->featN ? s->steadySum / s->featN : -1;
+                const double avgSec = s && n ? s->durationMs / 1000.0 / n : 0;
+                // Thresholds are first guesses, to be tuned on reviewed recordings.
+                if (s && s->featN >= 3 && s->voice == 0 && st > 0.9 && avgSec >= 20) hint = "steady";
+                else if (s && s->featN >= 3 && s->voice == 0 && hf > 0.30 && fl > 0.45) hint = "digital";
+                else if (s && s->other >= 5 && s->voice == 0 && s->doubtful == 0 && avg < 0.2) hint = "interference";
                 else if (s && s->voice + s->doubtful >= 3 && avg > 0.4) hint = "voice";
             }
             o << "{\"f\":" << fmt(f, 0) << ",\"n\":" << n
               << ",\"voice\":" << (s ? s->voice : 0) << ",\"doubtful\":" << (s ? s->doubtful : 0)
               << ",\"other\":" << (s ? s->other : 0) << ",\"dur\":" << (s ? s->durationMs : 0)
-              << ",\"avg\":" << fmt(avg, 2) << ",\"last\":" << (s ? s->lastMs : 0)
+              << ",\"avg\":" << fmt(avg, 2) << ",\"hf\":" << fmt(s && s->featN ? s->hfSum / s->featN : -1, 2)
+              << ",\"fl\":" << fmt(s && s->featN ? s->flatSum / s->featN : -1, 2) << ",\"last\":" << (s ? s->lastMs : 0)
               << ",\"kept\":" << (s ? s->kept : 0)
               << ",\"rule\":" << jsonEscape(e ? e->rule : "") << ",\"list\":" << jsonEscape(e ? e->list : "")
               << ",\"label\":" << jsonEscape(e ? e->label : "") << ",\"hint\":" << jsonEscape(hint) << '}';

@@ -22,6 +22,11 @@ struct VoiceVerdict
     double voicedFrac = 0.0;  // 0..1
     double levelSpreadDb = 0.0;
     double modDepth = 0.0;
+    // Extra features, recorded only: they do not change the decision yet.
+    // -1 = could not be measured (no modulated frames).
+    double hfRatio = -1.0;    // share of audio energy above 2.5 kHz (digital modes and noise are high)
+    double flatness = -1.0;   // spectral flatness 0.3-3.4 kHz: 0 = tonal/harmonic, 1 = white noise
+    double steadyFrac = -1.0; // share of frames within 1.5 dB of the median loudness (data/carriers ~1)
     std::string reason;       // human readable, shown on the "not decoded" page
 };
 

@@ -279,6 +279,9 @@ void Channel::finish()
     r.voice = v.voice;
     r.label = label_;
     r.rx = cfg_.receiverName;
+    r.hfRatio = v.hfRatio;
+    r.flatness = v.flatness;
+    r.steadyFrac = v.steadyFrac;
     r.doubtful = doubtful;
     r.ruleVoice = ruleVoice;
     r.score = v.score;

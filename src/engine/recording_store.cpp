@@ -106,6 +106,7 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     f << "rule_voice=" << (r.ruleVoice ? 1 : 0) << "\n";
     f << "reason=" << r.reason << "\n";
     f << "rx=" << r.rx << "\n";
+    f << "hf_ratio=" << r.hfRatio << "\nflatness=" << r.flatness << "\nsteady_frac=" << r.steadyFrac << "\n";
     { std::string l = r.label; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; f << "label=" << l << "\n"; }
     return (bool)f;
 }
@@ -150,6 +151,9 @@ void RecordingStore::load()
         r.reason = kv["reason"];
         r.label = kv["label"];
         r.rx = kv["rx"];
+        r.hfRatio = kv.count("hf_ratio") ? std::atof(kv["hf_ratio"].c_str()) : -1;
+        r.flatness = kv.count("flatness") ? std::atof(kv["flatness"].c_str()) : -1;
+        r.steadyFrac = kv.count("steady_frac") ? std::atof(kv["steady_frac"].c_str()) : -1;
         r.keep = kv["keep"] == "1";
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";
@@ -400,6 +404,13 @@ std::vector<RecordingStore::FreqStat> RecordingStore::freqTable()
         s.scoreSum += r.score;
         s.lastMs = std::max(s.lastMs, r.startMs);
         if (r.keep) ++s.kept;
+        if (r.hfRatio >= 0 && r.flatness >= 0 && r.steadyFrac >= 0)
+        {
+            ++s.featN;
+            s.hfSum += r.hfRatio;
+            s.flatSum += r.flatness;
+            s.steadySum += r.steadyFrac;
+        }
     }
     std::vector<FreqStat> out;
     for (auto& [k, s] : m) out.push_back(s);

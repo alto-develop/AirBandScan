@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -124,6 +125,9 @@ public:
     };
     std::map<std::string, RxCounts> byReceiver();
 
+    // Called (outside the store lock) for every recording that was added.
+    void setAddListener(std::function<void(const RecordingInfo&)> fn) { std::lock_guard<std::mutex> lk(mtx_); onAdd_ = std::move(fn); }
+
     int removeByFreq(double freqHz, double tolHz, int kind);
     int markVoiceByFreq(double freqHz, double tolHz);
 
@@ -132,7 +136,9 @@ private:
     uint64_t sizeOnDisk(const std::string& id) const;
     bool removeLocked(const std::string& id);
     std::map<std::string, uint64_t[3]> added_;   // receiver -> voice, doubtful, other added since start
+    std::function<void(const RecordingInfo&)> onAdd_;
     std::set<std::string> reserved_; // ids handed out by makeId and not added yet (several receivers)
+    void addLocked(const RecordingInfo& r);
     static bool inKind(const RecordingInfo& r, int kind);
 
     mutable std::mutex mtx_;

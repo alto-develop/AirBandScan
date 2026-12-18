@@ -70,6 +70,7 @@ add_executable(airbandscan
     src/engine/classifier.cpp
     src/engine/recording_store.cpp
     src/engine/freq_registry.cpp
+    src/notify/telegram.cpp
     src/audio/audio_files.cpp
     src/web/http_server.cpp
     src/web/api.cpp
@@ -207,3 +208,9 @@ target_link_libraries(config_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 # Classifier features on synthetic audio: ninja -C build classifier_test && ./build/classifier_test
 add_executable(classifier_test EXCLUDE_FROM_ALL tests/classifier_test.cpp src/engine/classifier.cpp)
 target_include_directories(classifier_test PRIVATE src)
+
+# Telegram pieces (filter, caption, quoting, spectrogram, fake server): ninja -C build telegram_test && ./build/telegram_test
+add_executable(telegram_test EXCLUDE_FROM_ALL tests/telegram_test.cpp src/notify/telegram.cpp src/engine/freq_registry.cpp
+    src/engine/recording_store.cpp src/engine/config.cpp src/sdr/rtl_tcp_source.cpp src/sat/image.cpp src/util/log.cpp src/audio/audio_files.cpp)
+target_include_directories(telegram_test PRIVATE src third_party)
+target_link_libraries(telegram_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

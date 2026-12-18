@@ -3,6 +3,7 @@
 
 #include "engine/config.h"
 #include "engine/freq_registry.h"
+#include "notify/telegram.h"
 #include "engine/recording_store.h"
 #include "engine/scanner.h"
 #include "sat/image_store.h"
@@ -21,6 +22,7 @@ struct App
     std::string cfgPath = "airband.conf";
     RecordingStore store;
     FreqRegistry registry;
+    TelegramNotifier telegram{store, registry};
     // One scanner per receiver ([rx NAME] sections; "main" when none are defined).
     struct Receiver
     {

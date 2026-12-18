@@ -109,6 +109,7 @@ void App::applyLists(const Config& c)
 {
     registry.setDir(c.listsDir);
     registry.setActive(c.activeLists);
+    telegram.configure(c);
     std::string e;
     if (!registry.reload(e)) logWrite("[lists] %s", e.c_str());
 }
@@ -667,6 +668,15 @@ HttpResponse App::route(const HttpRequest& req)
             o << "airbandscan_recordings_added_total{receiver=\"" << esc(rx) << "\",class=\"doubtful\"} " << c.addedDoubtful << '\n';
             o << "airbandscan_recordings_added_total{receiver=\"" << esc(rx) << "\",class=\"other\"} " << c.addedOther << '\n';
         }
+        {
+            auto t = telegram.stats();
+            head("airbandscan_telegram_sent_total", "counter", "Calls sent to Telegram.");
+            o << "airbandscan_telegram_sent_total " << t.sent << '\n';
+            head("airbandscan_telegram_failed_total", "counter", "Telegram sends that failed.");
+            o << "airbandscan_telegram_failed_total " << t.failed << '\n';
+            head("airbandscan_telegram_skipped_total", "counter", "Calls not sent because of the per-minute limit.");
+            o << "airbandscan_telegram_skipped_total " << t.skipped << '\n';
+        }
         head("airbandscan_storage_bytes", "gauge", "Disk space used by recordings.");
         o << "airbandscan_storage_bytes " << store.totalBytes() << '\n';
 
@@ -821,6 +831,19 @@ HttpResponse App::route(const HttpRequest& req)
         return r;
     }
 
+    if (p == "/api/telegram/test" && post)
+    {
+        std::string e = telegram.sendTest();
+        return HttpResponse::json(std::string("{\"ok\":") + (e.empty() ? "1" : "0") + ",\"error\":" + jsonEscape(e) + "}");
+    }
+    if (p == "/api/telegram")
+    {
+        auto t = telegram.stats();
+        return HttpResponse::json("{\"enabled\":" + std::to_string(t.enabled ? 1 : 0) + ",\"sent\":" + std::to_string(t.sent) +
+                                  ",\"failed\":" + std::to_string(t.failed) + ",\"skipped\":" + std::to_string(t.skipped) +
+                                  ",\"filtered\":" + std::to_string(t.filtered) + ",\"error\":" + jsonEscape(t.lastError) + "}");
+    }
+
     // ---- receivers ----
     if (p == "/api/receivers")
     {
@@ -904,7 +927,9 @@ HttpResponse App::route(const HttpRequest& req)
                 std::lock_guard<std::mutex> lk(cfgMtx);
                 c = cfg;
             }
-            if (!c.fromMap(req.form(), err)) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+            auto form = req.form();
+            if (form["telegram_token"] == "********") form.erase("telegram_token"); // the page never sees the token
+            if (!c.fromMap(form, err)) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
             {
                 std::lock_guard<std::mutex> lk(cfgMtx);
                 cfg = c;
@@ -932,7 +957,7 @@ HttpResponse App::route(const HttpRequest& req)
         {
             if (!first) o << ',';
             first = false;
-            o << jsonEscape(k) << ':' << jsonEscape(v);
+            o << jsonEscape(k) << ':' << jsonEscape(k == "telegram_token" && !v.empty() ? "********" : v);
         }
         o << "},\"devices\":" << deviceTypes() << ",\"mp3\":" << jsonEscape(mp3Backend()) << '}';
         return HttpResponse::json(o.str());

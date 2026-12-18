@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -133,6 +134,16 @@ std::map<std::string, std::string> Config::toMap() const
     m["mp3_auto"] = mp3Auto ? "1" : "0";
     m["mp3_bitrate"] = std::to_string(mp3Bitrate);
     m["keep_other"] = keepOther ? "1" : "0";
+    m["telegram_enabled"] = telegramEnabled ? "1" : "0";
+    m["telegram_token"] = telegramToken;
+    m["telegram_chat"] = telegramChat;
+    m["telegram_filter"] = telegramFilter;
+    m["telegram_lists"] = telegramLists;
+    m["telegram_min_score"] = num(telegramMinScore, 2);
+    m["telegram_min_duration_s"] = num(telegramMinDurationS, 1);
+    m["telegram_per_min"] = std::to_string(telegramPerMin);
+    m["telegram_image"] = telegramImage ? "1" : "0";
+    m["telegram_api_url"] = telegramApiUrl;
     m["retention_days"] = std::to_string(retentionDays);
     m["max_storage_gb"] = num(maxStorageGb, 3);
     m["run_mode"] = runMode;
@@ -247,6 +258,24 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "mp3_auto") c.mp3Auto = toBool(v);
         else if (key == "mp3_bitrate") { if (!needNum(8, 64)) return false; c.mp3Bitrate = (int)d; }
         else if (key == "keep_other") c.keepOther = toBool(v);
+        else if (key == "telegram_enabled") c.telegramEnabled = toBool(v);
+        else if (key == "telegram_token") c.telegramToken = v;
+        else if (key == "telegram_chat") c.telegramChat = v;
+        else if (key == "telegram_filter")
+        {
+            if (v != "voice" && v != "voice+review" && v != "all") { err = "telegram_filter: expected voice, voice+review or all"; return false; }
+            c.telegramFilter = v;
+        }
+        else if (key == "telegram_lists") c.telegramLists = v;
+        else if (key == "telegram_min_score") { if (!needNum(0, 1)) return false; c.telegramMinScore = d; }
+        else if (key == "telegram_min_duration_s") { if (!needNum(0, 600)) return false; c.telegramMinDurationS = d; }
+        else if (key == "telegram_per_min") { if (!needNum(1, 60)) return false; c.telegramPerMin = (int)d; }
+        else if (key == "telegram_image") c.telegramImage = toBool(v);
+        else if (key == "telegram_api_url")
+        {
+            if (v.rfind("http://", 0) != 0 && v.rfind("https://", 0) != 0) { err = "telegram_api_url: must start with http:// or https://"; return false; }
+            c.telegramApiUrl = v;
+        }
         else if (key == "retention_days") { if (!needNum(0, 3650)) return false; c.retentionDays = (int)d; }
         else if (key == "max_storage_gb") { if (!needNum(0, 1000000)) return false; c.maxStorageGb = d; }
         else if (key == "run_mode")
@@ -292,7 +321,10 @@ bool Config::isGlobalKey(const std::string& k)
 {
     static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
-                              "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate"};
+                              "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
+                              "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",
+                              "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image",
+                              "telegram_api_url"};
     for (const char* s : g)
         if (k == s) return true;
     return false;
@@ -405,5 +437,10 @@ bool Config::save(const std::string& path) const
         f << "\n[rx " << r.name << "]\n";
         for (auto& [k, v] : r.over) f << k << " = " << v << "\n";
     }
-    return (bool)f;
+    f.close();
+    // The file can hold the Telegram bot token: owner only.
+    std::error_code ec;
+    std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::replace, ec);
+    return !f.fail();
 }

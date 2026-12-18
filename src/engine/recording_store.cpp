@@ -171,6 +171,17 @@ void RecordingStore::load()
 
 void RecordingStore::add(const RecordingInfo& r)
 {
+    std::function<void(const RecordingInfo&)> cb;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        cb = onAdd_;
+    }
+    addLocked(r);
+    if (cb) cb(r);
+}
+
+void RecordingStore::addLocked(const RecordingInfo& r)
+{
     std::lock_guard<std::mutex> lk(mtx_);
     reserved_.erase(r.id);
     added_[r.rx][r.voice ? 0 : r.doubtful ? 1 : 2]++;

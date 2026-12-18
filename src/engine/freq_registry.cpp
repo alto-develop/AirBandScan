@@ -305,6 +305,22 @@ bool FreqRegistry::find(double hz, FreqEntry& out) const
     return found;
 }
 
+bool FreqRegistry::inLists(double hz, const std::vector<std::string>& names) const
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& n : names)
+    {
+        auto it = lists_.find(n);
+        if (it == lists_.end()) continue;
+        auto& v = it->second;
+        auto lo = std::lower_bound(v.begin(), v.end(), hz - kFreqMatchHz,
+                                   [](const FreqEntry& e, double x) { return e.freqHz < x; });
+        for (; lo != v.end() && lo->freqHz <= hz + kFreqMatchHz; ++lo)
+            if (lo->rule != "ignore") return true;
+    }
+    return false;
+}
+
 std::vector<FreqEntry> FreqRegistry::entries() const
 {
     std::lock_guard<std::mutex> lk(mtx_);

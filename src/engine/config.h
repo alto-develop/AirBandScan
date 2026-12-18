@@ -69,6 +69,18 @@ struct Config
     std::string recordingsDir = "recordings";
     bool   mp3Auto = true;   // encode an MP3 next to each voice WAV
     int    mp3Bitrate = 32;  // kbps (8 kHz mono -> MPEG-2.5)
+    // ---- Telegram notifications (global) ----
+    bool        telegramEnabled = false;
+    std::string telegramToken;
+    std::string telegramChat;          // chat id, @channel or user id
+    std::string telegramFilter = "voice"; // voice | voice+review | all
+    std::string telegramLists;         // comma separated list names; empty = any frequency
+    double      telegramMinScore = 0.0;
+    double      telegramMinDurationS = 2.0;
+    int         telegramPerMin = 6;    // calls per minute; the rest is counted as skipped
+    bool        telegramImage = true;  // spectrogram picture before the audio
+    std::string telegramApiUrl = "https://api.telegram.org";
+
     bool   keepOther = true; // keep audio + spectrogram of non-voice signals
     int    retentionDays = 0; // 0 = keep forever
     double maxStorageGb = 0.0;     // 0 = no limit; oldest recordings go first

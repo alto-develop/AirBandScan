@@ -450,6 +450,20 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <div class="field"><span></span><span class="hint">Address and port changes apply after a program restart.</span></div>
           <label class="field"><span>Start on launch (scanner or satellite receiver, whichever ran last)</span><span><input type="checkbox" name="autostart"></span></label>
         </div></div>
+        <div class="panel"><div class="phead"><h2>Telegram</h2><span class="sub">send calls to a chat: audio and spectrogram</span></div><div class="pbody">
+          <label class="field"><span>Send to Telegram</span><span><input type="checkbox" name="telegram_enabled"></span></label>
+          <label class="field"><span>Bot token</span><input type="password" name="telegram_token" class="mono" autocomplete="off" placeholder="123456:ABC… from @BotFather"></label>
+          <label class="field"><span>Chat</span><input type="text" name="telegram_chat" class="mono" placeholder="-1001234567890, @channel or your user id"></label>
+          <label class="field"><span>What to send</span><select name="telegram_filter">
+            <option value="voice">Voice only</option><option value="voice+review">Voice and doubtful (to review)</option><option value="all">Everything saved, also not voice</option></select></label>
+          <label class="field"><span>Only these lists</span><input type="text" name="telegram_lists" class="mono" placeholder="empty = every frequency; e.g. tower,guard"></label>
+          <label class="field"><span>Minimum score</span><input type="number" name="telegram_min_score" min="0" max="1" step="0.05"></label>
+          <label class="field"><span>Minimum length (s)</span><input type="number" name="telegram_min_duration_s" min="0" step="0.5"></label>
+          <label class="field"><span>Calls per minute</span><input type="number" name="telegram_per_min" min="1" max="60"></label>
+          <label class="field"><span>Spectrogram picture</span><span><input type="checkbox" name="telegram_image"></span></label>
+          <div class="field"><span></span><span><button type="button" class="btn sm" id="tgTest">Send test message</button> <span class="msg" id="tgMsg"></span>
+            <span class="hint">Save the settings first. “Only these lists” takes frequencies from the lists on the Frequencies page (an <i>ignore</i> entry never matches), so a list is the way to choose particular frequencies. Telegram allows roughly 20 messages a minute per group; calls over the limit are counted and announced in the chat. The token is stored in <span class="mono">airband.conf</span> (owner-only permissions) and is never shown again here. Needs the <span class="mono">curl</span> tool on the computer.</span></span></div>
+        </div></div>
         <div class="panel"><div class="phead"><h2>Receivers</h2><span class="sub">each one is a separate scanner; empty = one receiver using the settings above</span></div><div class="pbody">
           <div id="rxList"></div>
           <div class="field" style="margin-top:10px"><span></span><span><select id="rxNewDev" class="sm" title="Device type of the new receiver"></select> <button type="button" class="btn sm" id="rxAdd">Add receiver</button>
@@ -1024,7 +1038,7 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
-const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate"]);
+const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url"]);
 const rxKeys = () => Object.keys(cfgLoaded || {}).filter(k => !GLOBAL_KEYS.has(k)).sort().map(k => `<option value="${k}">${k}${k === "ppm" ? " (frequency correction)" : ""}</option>`).join("");
 $("#rxList").onchange = e => { const s = e.target; if (!s.dataset.addkey || !s.value) return; const ta = s.closest(".rxbox").querySelector("textarea"), k = s.value;
   if (!new RegExp("^\\s*" + k + "\\s*=", "m").test(ta.value)) ta.value = ta.value.replace(/\n*$/, "\n") + k + " = " + (cfgLoaded[k] ?? "") + "\n";
@@ -1052,9 +1066,14 @@ $("#rxList").onclick = async e => {
   toast(r.ok ? (a === "save" ? "Saved, receivers restarted" : "Done") : r.error || "Failed");
   await pollStatus(); loadReceivers();
 };
+async function tgStatus() { try { const t = await api("/api/telegram");
+  $("#tgMsg").textContent = t.enabled ? `sent ${t.sent} · failed ${t.failed} · skipped ${t.skipped} · filtered out ${t.filtered}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
+$("#tgTest").onclick = async () => { $("#tgMsg").textContent = "sending…"; const r = await post("/api/telegram/test");
+  $("#tgMsg").textContent = r.ok ? "test message sent" : "failed: " + r.error; };
 $("#rxAdd").onclick = async () => { const n = prompt("Receiver name (letters, digits, _ -):", "rx" + (((status && status.receivers) || []).length + 1)); if (!n) return;
   const r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("device = " + $("#rxNewDev").value + "\ndevice_serial = \n")); toast(r.ok ? "Added" : r.error); await pollStatus(); loadReceivers(); };
 async function loadConfig() {
+  tgStatus();
   const d = await api("/api/config"); cfgLoaded = d.config; loadReceivers(); const f = $("#cfgForm");
   $("#fDevice").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#rxNewDev").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");

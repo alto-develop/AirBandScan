@@ -47,6 +47,8 @@ public:
     // Best entry within +-4 kHz among the active lists (nearest; on a tie
     // ignore beats voice beats auto).
     bool find(double hz, FreqEntry& out) const;
+    // Is hz (+-4 kHz) in one of the named lists (active or not), ignoring "ignore" entries?
+    bool inLists(double hz, const std::vector<std::string>& names) const;
     std::vector<FreqEntry> entries() const;   // active lists only
 
     // Web UI actions: rule = auto | voice | ignore for the frequency.

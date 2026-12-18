@@ -306,6 +306,25 @@ page uses them for two extra hints: *noise-like spectrum* (digital mode or noise
 (stuck transmitter or spur?). The thresholds are first guesses that have not been tuned on real recordings:
 use the To review queue to confirm or reject, then adjust before letting these features change decisions.
 
+## Telegram notifications
+
+Settings → **Telegram** sends selected calls to a chat: a spectrogram picture with the frequency, label, time,
+length, receiver and score, followed by the audio as an MP3 (or the WAV when LAME is not available).
+
+1. In Telegram, talk to **@BotFather**, create a bot and copy its token; add the bot to your chat or channel
+   (as admin for a channel) and note the chat id (`-100…`, `@channel`, or your own user id).
+2. Enter the token and chat, choose **What to send** (voice; voice and doubtful; everything) and save. **Send test
+   message** checks the token and chat.
+3. To send only particular frequencies, put them in a list (Frequencies page, or an imported CSV) and write its
+   name in **Only these lists**. *ignore* entries never match. Minimum score and length filter further.
+
+Calls per minute are limited (default 6, Telegram allows about 20 messages a minute per group); what the limit
+swallows is counted (`airbandscan_telegram_skipped_total`) and announced in the chat. HTTPS goes through the `curl`
+tool (install it if missing: `sudo apt install curl`), so no TLS library is needed. The bot token is saved in
+`airband.conf` with owner-only permissions, is not shown again in the web page, and never appears on a command line.
+Keep the chat private: recordings of radio traffic may be subject to local rules about publishing them.
+For a self-hosted Bot API server set `telegram_api_url` in `airband.conf`.
+
 ## Monitoring: Prometheus and Grafana
 
 `GET /metrics` returns Prometheus text format: per receiver `airbandscan_receiver_up`, `_sample_rate_hz`,
@@ -325,6 +344,7 @@ machine, bind to the LAN address (not `0.0.0.0` on a routed network) and restric
 
 | Method | Path | Description |
 |---|---|---|
+| GET / POST | `/api/telegram` · `/api/telegram/test` | Telegram counters · send a test message |
 | GET | `/metrics` | Prometheus metrics (see Monitoring) |
 | GET | `/api/status` | scanner state, live calls, counts |
 | GET | `/api/spectrum` | live spectrum and noise floor |

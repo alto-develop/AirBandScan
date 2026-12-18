@@ -87,7 +87,10 @@ int Scanner::resolveDevice(const Config& cfg, SdrSource& src, std::string& err)
         return cfg.deviceIndex;
     int index = findDeviceBySerial(src.listDevices(), cfg.deviceSerial);
     if (index < 0)
-        err = "no " + cfg.device + " device with serial '" + cfg.deviceSerial + "'";
+        err = "no " + cfg.device + " device with serial '" + cfg.deviceSerial + "'" +
+              (cfg.receiverName != "main" || cfg.device != "rtlsdr"
+                   ? " (this receiver uses device = " + cfg.device + "; add a line 'device = rtlsdr' or 'device = sdrplay' to its settings if it is a different type)"
+                   : "");
     return index;
 }
 

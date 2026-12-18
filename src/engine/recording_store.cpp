@@ -169,6 +169,7 @@ void RecordingStore::add(const RecordingInfo& r)
 {
     std::lock_guard<std::mutex> lk(mtx_);
     reserved_.erase(r.id);
+    added_[r.rx][r.voice ? 0 : r.doubtful ? 1 : 2]++;
     writeMeta(r);
     auto pos = std::find_if(items_.begin(), items_.end(),
                             [&](const RecordingInfo& x) { return x.startMs <= r.startMs; });
@@ -403,6 +404,27 @@ std::vector<RecordingStore::FreqStat> RecordingStore::freqTable()
     std::vector<FreqStat> out;
     for (auto& [k, s] : m) out.push_back(s);
     return out;
+}
+
+std::map<std::string, RecordingStore::RxCounts> RecordingStore::byReceiver()
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::map<std::string, RxCounts> m;
+    for (auto& r : items_)
+    {
+        RxCounts& c = m[r.rx];
+        if (r.voice) ++c.voice;
+        else if (r.doubtful) ++c.doubtful;
+        else ++c.other;
+    }
+    for (auto& [rx, a] : added_)
+    {
+        RxCounts& c = m[rx];
+        c.addedVoice = a[0];
+        c.addedDoubtful = a[1];
+        c.addedOther = a[2];
+    }
+    return m;
 }
 
 int RecordingStore::removeByFreq(double freqHz, double tolHz, int kind)

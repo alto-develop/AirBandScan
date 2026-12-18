@@ -296,10 +296,26 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
   but skips what is already listed.
 * The Voice page can be browsed by **day** and **frequency** with pages instead of an ever-growing list.
 
+## Monitoring: Prometheus and Grafana
+
+`GET /metrics` returns Prometheus text format: per receiver `airbandscan_receiver_up`, `_sample_rate_hz`,
+`_uptime_seconds`, `_detections_total`, `_dropped_blocks_total`, `_active_calls`, `_frames_per_second`;
+`airbandscan_recordings{receiver,class}` (voice / doubtful / other in the store),
+`airbandscan_recordings_added_total{receiver,class}` (counter since start), `airbandscan_storage_bytes`, and
+`airbandscan_frequency_recordings{freq_mhz,class}` for the 30 busiest frequencies only (one series per frequency
+would grow without limit).
+
+1. Add the job from `contrib/prometheus/prometheus.yml` to your Prometheus configuration.
+2. In Grafana: Dashboards → Import → upload `contrib/grafana/airbandscan.json` and pick your Prometheus data source.
+
+The web interface has no password. `http_bind` is `127.0.0.1` by default; if Prometheus runs on another
+machine, bind to the LAN address (not `0.0.0.0` on a routed network) and restrict the port with a firewall.
+
 ## HTTP API
 
 | Method | Path | Description |
 |---|---|---|
+| GET | `/metrics` | Prometheus metrics (see Monitoring) |
 | GET | `/api/status` | scanner state, live calls, counts |
 | GET | `/api/spectrum` | live spectrum and noise floor |
 | GET | `/api/history?w=N` | activity waterfall (binary) |

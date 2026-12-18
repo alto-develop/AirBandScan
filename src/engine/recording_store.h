@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -112,6 +113,14 @@ public:
 
     // Bulk actions on everything within tolHz of freqHz. Kept recordings are
     // never deleted. Return the number of recordings changed.
+    // Per receiver: what is in the store now, and what was added since the process started.
+    struct RxCounts
+    {
+        int voice = 0, doubtful = 0, other = 0;
+        uint64_t addedVoice = 0, addedDoubtful = 0, addedOther = 0;
+    };
+    std::map<std::string, RxCounts> byReceiver();
+
     int removeByFreq(double freqHz, double tolHz, int kind);
     int markVoiceByFreq(double freqHz, double tolHz);
 
@@ -119,6 +128,7 @@ private:
     bool writeMeta(const RecordingInfo& r);
     uint64_t sizeOnDisk(const std::string& id) const;
     bool removeLocked(const std::string& id);
+    std::map<std::string, uint64_t[3]> added_;   // receiver -> voice, doubtful, other added since start
     std::set<std::string> reserved_; // ids handed out by makeId and not added yet (several receivers)
     static bool inKind(const RecordingInfo& r, int kind);
 

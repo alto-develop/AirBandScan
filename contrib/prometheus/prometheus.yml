@@ -1,0 +1,7 @@
+# Add this job to the scrape_configs of your prometheus.yml
+scrape_configs:
+  - job_name: airbandscan
+    scrape_interval: 15s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["airbandscan-host:8083"]   # address:port of the AirBandScan web interface

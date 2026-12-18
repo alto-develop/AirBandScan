@@ -451,7 +451,7 @@ HttpResponse App::route(const HttpRequest& req)
         return r;
     }
 
-    if (p.rfind("/api/", 0) != 0) return HttpResponse::text(404, "not found");
+    if (p != "/metrics" && p.rfind("/api/", 0) != 0) return HttpResponse::text(404, "not found");
 
     if (p.rfind("/api/sat", 0) == 0 || p.rfind("/api/images", 0) == 0 || p.rfind("/api/img/", 0) == 0)
         return routeSat(req);
@@ -607,6 +607,82 @@ HttpResponse App::route(const HttpRequest& req)
         }
         o << ']';
         return HttpResponse::json(o.str());
+    }
+
+    // Prometheus text exposition format.
+    if (p == "/metrics")
+    {
+        auto esc = [](const std::string& v)
+        {
+            std::string o;
+            for (char ch : v)
+            {
+                if (ch == '\\' || ch == '"') o += '\\';
+                if (ch == '\n') { o += "\\n"; continue; }
+                o += ch;
+            }
+            return o;
+        };
+        std::ostringstream o;
+        auto head = [&](const char* name, const char* type, const char* help)
+        { o << "# HELP " << name << ' ' << help << "\n# TYPE " << name << ' ' << type << '\n'; };
+        head("airbandscan_info", "gauge", "Program version.");
+        o << "airbandscan_info{version=\"" << esc(AIRBANDSCAN_VERSION) << "\"} 1\n";
+
+        std::vector<std::pair<std::string, Scanner::Status>> all;
+        {
+            std::lock_guard<std::mutex> lk(rxMtx);
+            for (auto& r : rxs) all.push_back({r->name, r->sc->status()});
+        }
+        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::system_clock::now().time_since_epoch()).count();
+        head("airbandscan_receiver_up", "gauge", "1 while the receiver is scanning.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_up{receiver=\"" << esc(n) << "\",device=\"" << esc(s.device) << "\"} " << (s.running ? 1 : 0) << '\n';
+        head("airbandscan_receiver_sample_rate_hz", "gauge", "Sample rate of the running receiver.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_sample_rate_hz{receiver=\"" << esc(n) << "\"} " << fmt(s.running ? s.fs : 0, 0) << '\n';
+        head("airbandscan_receiver_uptime_seconds", "gauge", "Seconds since the receiver was started.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_uptime_seconds{receiver=\"" << esc(n) << "\"} " << (s.running && s.startedMs ? (nowMs - s.startedMs) / 1000 : 0) << '\n';
+        head("airbandscan_receiver_detections_total", "counter", "Transmissions detected since the receiver was started.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_detections_total{receiver=\"" << esc(n) << "\"} " << s.detections << '\n';
+        head("airbandscan_receiver_dropped_blocks_total", "counter", "Sample blocks dropped because processing fell behind.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_dropped_blocks_total{receiver=\"" << esc(n) << "\"} " << s.drops << '\n';
+        head("airbandscan_receiver_active_calls", "gauge", "Transmissions being recorded right now.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_active_calls{receiver=\"" << esc(n) << "\"} " << s.live.size() << '\n';
+        head("airbandscan_receiver_frames_per_second", "gauge", "Spectrum frames processed per second.");
+        for (auto& [n, s] : all) o << "airbandscan_receiver_frames_per_second{receiver=\"" << esc(n) << "\"} " << fmt(s.framesPerSec, 2) << '\n';
+
+        auto by = store.byReceiver();
+        head("airbandscan_recordings", "gauge", "Recordings in the store now, by class.");
+        for (auto& [rx, c] : by)
+        {
+            o << "airbandscan_recordings{receiver=\"" << esc(rx) << "\",class=\"voice\"} " << c.voice << '\n';
+            o << "airbandscan_recordings{receiver=\"" << esc(rx) << "\",class=\"doubtful\"} " << c.doubtful << '\n';
+            o << "airbandscan_recordings{receiver=\"" << esc(rx) << "\",class=\"other\"} " << c.other << '\n';
+        }
+        head("airbandscan_recordings_added_total", "counter", "Recordings saved since the program started, by class.");
+        for (auto& [rx, c] : by)
+        {
+            o << "airbandscan_recordings_added_total{receiver=\"" << esc(rx) << "\",class=\"voice\"} " << c.addedVoice << '\n';
+            o << "airbandscan_recordings_added_total{receiver=\"" << esc(rx) << "\",class=\"doubtful\"} " << c.addedDoubtful << '\n';
+            o << "airbandscan_recordings_added_total{receiver=\"" << esc(rx) << "\",class=\"other\"} " << c.addedOther << '\n';
+        }
+        head("airbandscan_storage_bytes", "gauge", "Disk space used by recordings.");
+        o << "airbandscan_storage_bytes " << store.totalBytes() << '\n';
+
+        // Busiest frequencies only: a label per frequency would blow up the series count.
+        auto tab = store.freqTable();
+        std::sort(tab.begin(), tab.end(), [](const RecordingStore::FreqStat& a, const RecordingStore::FreqStat& b)
+                  { return a.voice + a.doubtful + a.other > b.voice + b.doubtful + b.other; });
+        if (tab.size() > 30) tab.resize(30);
+        head("airbandscan_frequency_recordings", "gauge", "Recordings on the 30 busiest frequencies, by class.");
+        for (auto& s : tab)
+            for (auto [cls, n] : {std::pair<const char*, int>{"voice", s.voice}, {"doubtful", s.doubtful}, {"other", s.other}})
+                o << "airbandscan_frequency_recordings{freq_mhz=\"" << fmt(s.freqHz / 1e6, 4) << "\",class=\"" << cls << "\"} " << n << '\n';
+
+        HttpResponse r;
+        r.contentType = "text/plain; version=0.0.4; charset=utf-8";
+        r.body = o.str();
+        return r;
     }
 
     if (p == "/api/days")

@@ -3,6 +3,7 @@
 
 #include "engine/config.h"
 #include "engine/freq_registry.h"
+#include "export/exporter.h"
 #include "notify/icecast.h"
 #include "notify/telegram.h"
 #include "engine/recording_store.h"
@@ -25,6 +26,7 @@ struct App
     FreqRegistry registry;
     TelegramNotifier telegram{store, registry};
     IcecastStreamer icecast{registry};
+    ExportManager exporter{store, registry, telegram};
     // One scanner per receiver ([rx NAME] sections; "main" when none are defined).
     struct Receiver
     {

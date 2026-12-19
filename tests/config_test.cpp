@@ -31,6 +31,22 @@ int main()
         CHECK(!h.fromMap({{"sdrplay_lna_state", "12"}}, e));
         CHECK(!h.fromMap({{"vad_engine", "onnx"}}, e));
     }
+    {
+        // [export NAME] sections load, save and reload; bad ones are refused
+        std::ofstream("cfg_export.conf") << "exports_dir = out\n[rx a]\nppm = 1\n[export ham]\nlists = ham\ntime = 03:00\ntelegram_chat = -100222\n[export aero]\nevery_hours = 6\n";
+        Config x;
+        std::string e;
+        CHECK(x.load("cfg_export.conf", e) && x.exports.size() == 2 && x.receivers.size() == 1 && x.exportsDir == "out");
+        CHECK(x.exports[0].name == "ham" && x.exports[0].over.at("telegram_chat") == "-100222");
+        CHECK(x.save("cfg_export2.conf"));
+        Config y;
+        CHECK(y.load("cfg_export2.conf", e) && y.exports.size() == 2 && y.receivers.size() == 1 && y.receivers[0].over.at("ppm") == "1");
+        Config z;
+        CHECK(!z.load("cfg_export_bad.conf", e));
+        std::ofstream("cfg_export_bad.conf") << "[export ham]\n[export ham]\n";
+        CHECK(!z.load("cfg_export_bad.conf", e));
+        std::remove("cfg_export.conf"); std::remove("cfg_export2.conf"); std::remove("cfg_export_bad.conf");
+    }
     CHECK(c.receivers.size() == 2 && c.receiverNames()[1] == "south");
     Config n, s;
     CHECK(c.forReceiver("north", n, err) && n.deviceSerial == "0001" && n.scanMode == "lists" && n.receiverName == "north");

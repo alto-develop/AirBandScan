@@ -128,6 +128,15 @@ struct Config
     std::vector<ReceiverSpec> receivers;
     std::string receiverName = "main"; // set in the effective config of a receiver
 
+    // Optional [export NAME] sections: scheduled archives of recordings (see export/exporter.h).
+    struct ExportSpec
+    {
+        std::string name;
+        std::map<std::string, std::string> over;
+    };
+    std::vector<ExportSpec> exports;
+    std::string exportsDir = "exports"; // where archives kept on disk go
+
     static bool validReceiverName(const std::string& n);
     // Keys that only make sense for the whole process.
     static bool isGlobalKey(const std::string& key);

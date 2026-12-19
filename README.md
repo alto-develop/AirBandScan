@@ -377,6 +377,34 @@ The WAV is also what the classifier is checked against (reviewing, "Voice always
   `mp3_auto = 1` must be on, otherwise there is nothing to fall back to.
 * Removal cannot be undone and the policy also applies to the older recordings. `retention_days` and `max_storage_gb` still remove whole recordings.
 
+## Export archives (per list, to disk and Telegram)
+
+`[export NAME]` sections (or Settings → Export, saved at once) collect recordings into ZIP archives on a schedule. Every profile exports what appeared since its
+previous successful run (the first run covers the last day or interval), MP3 files plus an `index.csv` (time, frequency, label, receiver, duration, score, class, file).
+
+```
+[export aero]
+lists = airports, volmet        ; list names, empty = every frequency
+time = 03:00                    ; once a day (local time) ...
+; every_hours = 6               ; ... or every N hours
+keep_dir = 1                    ; keep the ZIP in exports/aero/
+telegram_chat = -1001234567890  ; also send it to this chat or group
+
+[export ham]
+lists = ham-20m, ham-40m
+every_hours = 12
+keep_dir = 0                    ; only send to Telegram
+telegram_chat = -1009876543210
+```
+
+* Different profiles can go to different Telegram chats, each with its own lists, receivers (`rx = a, b`) and schedule. The bot token is the one from the Telegram panel; the bot must be a member of the chat or group.
+* `kind` = `voice` (default) | `voice+review` | `all`, `min_score` = 0..1, `with_meta` = 1 adds the `.meta` files.
+* A Telegram file can be at most 50 MB: archives are split into parts of at most `max_part_mb` (45), named `NAME_from_to_partXofY.zip`. Nothing is sent when there is nothing new.
+* After a failed delivery the same period is retried after 10 minutes (the archive is rebuilt); the status is shown in Settings → Export, `GET /api/export` and the metrics `airbandscan_export_*`.
+* `delete_after = 1` deletes the exported recordings once every destination succeeded. Recordings marked Keep are never deleted. Off by default.
+* Calls that started less than 5 minutes before a run are left for the next one.
+* Test: `ninja -C build export_test && ./build/export_test`.
+
 ## Icecast live stream
 
 Settings → Icecast streams the audio of calls as they are received to an Icecast (or Shoutcast-compatible

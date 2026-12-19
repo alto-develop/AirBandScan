@@ -269,6 +269,15 @@ bool RecordingStore::removeLocked(const std::string& id)
     return true;
 }
 
+std::vector<RecordingInfo> RecordingStore::between(int64_t fromMs, int64_t toMs)
+{
+    std::vector<RecordingInfo> out;
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto it = items_.rbegin(); it != items_.rend(); ++it)   // items_ is newest first
+        if (it->startMs > fromMs && it->startMs <= toMs) out.push_back(*it);
+    return out;
+}
+
 bool RecordingStore::remove(const std::string& id)
 {
     if (!validId(id)) return false;

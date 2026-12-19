@@ -48,6 +48,10 @@ public:
     Stats stats() const;
     // Sends a short text message and returns "" or the error text.
     std::string sendTest();
+    // Sends a file to any chat with the configured bot (used by the exports). "" or the error text.
+    // A single file may be up to 50 MB (Bot API limit).
+    std::string sendDocumentTo(const std::string& chat, const std::string& path, const std::string& name, const std::string& caption);
+    bool hasToken() const;
 
     // ---- pieces that are tested on their own ----
     static bool matches(const Settings& s, const RecordingInfo& r, const FreqRegistry& reg);
@@ -58,7 +62,7 @@ public:
 private:
     struct File { std::string field, path, mime, name; };
     std::string call(const std::string& method, const std::vector<std::pair<std::string, std::string>>& fields,
-                     const std::vector<File>& files, std::string& response);
+                     const std::vector<File>& files, std::string& response, int maxTimeS = 60);
     void worker();
     void process(const RecordingInfo& r);
     void noteError(const std::string& e);

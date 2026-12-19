@@ -159,6 +159,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["telegram_image"] = telegramImage ? "1" : "0";
     m["telegram_api_url"] = telegramApiUrl;
     m["telegram_proxy"] = telegramProxy;
+    m["exports_dir"] = exportsDir;
     m["wav_policy"] = wavPolicy;
     m["wav_days"] = std::to_string(wavDays);
     m["retention_days"] = std::to_string(retentionDays);
@@ -325,6 +326,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             { err = "telegram_proxy: must start with http://, https://, socks5:// or socks5h://"; return false; }
             c.telegramProxy = v;
         }
+        else if (key == "exports_dir") { if (v.empty()) { err = "exports_dir must not be empty"; return false; } c.exportsDir = v; }
         else if (key == "wav_policy")
         {
             if (v != "keep" && v != "mp3_only") { err = "wav_policy: expected keep or mp3_only"; return false; }
@@ -374,7 +376,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "exports_dir", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",
@@ -391,6 +393,7 @@ bool Config::forReceiver(const std::string& name, Config& out, std::string& err)
 {
     out = *this;
     out.receivers.clear();
+    out.exports.clear();
     out.receiverName = name.empty() ? "main" : name;
     for (auto& r : receivers)
         if (r.name == name)
@@ -439,8 +442,10 @@ bool Config::load(const std::string& path, std::string& err)
     if (!f) { err = "cannot open " + path; return false; }
     std::map<std::string, std::string> kv;
     std::vector<ReceiverSpec> rx;
+    std::vector<ExportSpec> ex;
     std::string line;
     ReceiverSpec* cur = nullptr;
+    ExportSpec* curEx = nullptr;
     while (std::getline(f, line))
     {
         line = trim(line);
@@ -449,9 +454,19 @@ bool Config::load(const std::string& path, std::string& err)
         {
             size_t e = line.find(']');
             std::string head = e == std::string::npos ? "" : trim(line.substr(1, e - 1));
+            if (head.rfind("export", 0) == 0 && validReceiverName(trim(head.substr(6))))
+            {
+                std::string nm = trim(head.substr(6));
+                for (auto& r : ex)
+                    if (r.name == nm) { err = "export " + nm + " defined twice"; return false; }
+                ex.push_back({nm, {}});
+                curEx = &ex.back();
+                cur = nullptr;
+                continue;
+            }
             if (head.rfind("rx", 0) != 0 || !validReceiverName(trim(head.substr(2))))
             {
-                err = "bad section '" + line + "' (expected [rx NAME])";
+                err = "bad section '" + line + "' (expected [rx NAME] or [export NAME])";
                 return false;
             }
             std::string nm = trim(head.substr(2));
@@ -459,12 +474,14 @@ bool Config::load(const std::string& path, std::string& err)
                 if (r.name == nm) { err = "receiver " + nm + " defined twice"; return false; }
             rx.push_back({nm, {}});
             cur = &rx.back();
+            curEx = nullptr;
             continue;
         }
         size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        if (cur)
+        if (curEx) curEx->over[k] = v;
+        else if (cur)
         {
             if (isGlobalKey(k)) { err = "receiver " + cur->name + ": " + k + " is a global setting"; return false; }
             cur->over[k] = v;
@@ -473,6 +490,7 @@ bool Config::load(const std::string& path, std::string& err)
     }
     if (!fromMap(kv, err)) return false;
     receivers = rx;
+    exports = ex;
     for (auto& r : receivers) // validate every overlay now
     {
         Config tmp;
@@ -492,6 +510,11 @@ bool Config::save(const std::string& path) const
     for (auto& r : receivers)
     {
         f << "\n[rx " << r.name << "]\n";
+        for (auto& [k, v] : r.over) f << k << " = " << v << "\n";
+    }
+    for (auto& r : exports)
+    {
+        f << "\n[export " << r.name << "]\n";
         for (auto& [k, v] : r.over) f << k << " = " << v << "\n";
     }
     f.close();

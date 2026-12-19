@@ -91,6 +91,9 @@ public:
     };
     std::vector<RecordingInfo> list(const Query& q, int& total);
 
+    // Recordings with fromMs < start <= toMs, oldest first.
+    std::vector<RecordingInfo> between(int64_t fromMs, int64_t toMs);
+
     bool remove(const std::string& id);
     bool setVoice(const std::string& id, bool voice);
     bool setKeep(const std::string& id, bool keep);

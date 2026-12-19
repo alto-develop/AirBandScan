@@ -73,6 +73,8 @@ add_executable(airbandscan
     src/engine/freq_registry.cpp
     src/notify/telegram.cpp
     src/notify/icecast.cpp
+    src/export/zip_writer.cpp
+    src/export/exporter.cpp
     src/audio/audio_files.cpp
     src/web/http_server.cpp
     src/web/api.cpp
@@ -235,3 +237,10 @@ target_link_libraries(icecast_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 # Built-in VAD on synthetic audio: ninja -C build vad_test && ./build/vad_test
 add_executable(vad_test EXCLUDE_FROM_ALL tests/vad_test.cpp src/engine/vad.cpp)
 target_include_directories(vad_test PRIVATE src)
+
+# Export profiles with a fake Telegram Bot API: ninja -C build export_test && ./build/export_test
+add_executable(export_test EXCLUDE_FROM_ALL tests/export_test.cpp src/export/exporter.cpp src/export/zip_writer.cpp
+    src/notify/telegram.cpp src/engine/freq_registry.cpp src/engine/config.cpp src/engine/recording_store.cpp
+    src/audio/audio_files.cpp src/sdr/rtl_tcp_source.cpp src/sat/image.cpp src/util/log.cpp)
+target_include_directories(export_test PRIVATE src third_party)
+target_link_libraries(export_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

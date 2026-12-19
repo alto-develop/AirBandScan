@@ -190,7 +190,7 @@ static long long jsonNumber(const std::string& body, const char* key)
 }
 
 std::string TelegramNotifier::call(const std::string& method, const std::vector<std::pair<std::string, std::string>>& fields,
-                                   const std::vector<File>& files, std::string& response)
+                                   const std::vector<File>& files, std::string& response, int maxTimeS)
 {
     Settings s;
     {
@@ -218,7 +218,7 @@ std::string TelegramNotifier::call(const std::string& method, const std::vector<
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         const bool v4 = forceIpv4_.load();
-        const std::string cmd = std::string("curl -sS --connect-timeout 15 --max-time 60") + (v4 ? " -4" : "") +
+        const std::string cmd = std::string("curl -sS --connect-timeout 15 --max-time ") + std::to_string(maxTimeS) + (v4 ? " -4" : "") +
                                 " -K \"" + cfgPath.string() + "\" 2>&1";
         response.clear();
         FILE* p = POPEN(cmd.c_str(), "r");
@@ -269,6 +269,24 @@ void TelegramNotifier::noteError(const std::string& e)
     ++stats_.failed;
     stats_.lastError = e;
     logWrite("[telegram] %s", e.c_str());
+}
+
+bool TelegramNotifier::hasToken() const
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    return !set_.token.empty();
+}
+
+std::string TelegramNotifier::sendDocumentTo(const std::string& chat, const std::string& path, const std::string& name,
+                                             const std::string& caption)
+{
+    if (!hasToken()) return "telegram_token is not set";
+    std::string resp;
+    std::vector<std::pair<std::string, std::string>> f = {{"chat_id", chat}};
+    if (!caption.empty()) f.push_back({"caption", caption});
+    std::string e = call("sendDocument", f, {{"document", path, "application/zip", name}}, resp, 900);
+    if (!e.empty()) logWrite("[telegram] export upload: %s", e.c_str());
+    return e;
 }
 
 std::string TelegramNotifier::sendTest()

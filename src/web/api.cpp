@@ -114,6 +114,7 @@ void App::applyLists(const Config& c)
     registry.setActive(c.activeLists);
     telegram.configure(c);
     icecast.configure(c);
+    exporter.configure(c);
     std::string e;
     if (!registry.reload(e)) logWrite("[lists] %s", e.c_str());
 }
@@ -690,6 +691,15 @@ HttpResponse App::route(const HttpRequest& req)
             head("airbandscan_icecast_reconnects_total", "counter", "Lost Icecast connections.");
             o << "airbandscan_icecast_reconnects_total " << t.reconnects << '\n';
         }
+        {
+            head("airbandscan_export_runs_total", "counter", "Export runs per profile.");
+            auto ex = exporter.status();
+            for (auto& x : ex) o << "airbandscan_export_runs_total{profile=\"" << x.name << "\"} " << x.runs << '\n';
+            head("airbandscan_export_failures_total", "counter", "Failed export runs per profile.");
+            for (auto& x : ex) o << "airbandscan_export_failures_total{profile=\"" << x.name << "\"} " << x.failures << '\n';
+            head("airbandscan_export_last_success_timestamp_seconds", "gauge", "Unix time of the last successful export per profile.");
+            for (auto& x : ex) o << "airbandscan_export_last_success_timestamp_seconds{profile=\"" << x.name << "\"} " << x.lastRunMs / 1000 << '\n';
+        }
         head("airbandscan_storage_bytes", "gauge", "Disk space used by recordings.");
         o << "airbandscan_storage_bytes " << store.totalBytes() << '\n';
 
@@ -864,6 +874,76 @@ HttpResponse App::route(const HttpRequest& req)
         return HttpResponse::json("{\"enabled\":" + std::to_string(t.enabled ? 1 : 0) + ",\"sent\":" + std::to_string(t.sent) +
                                   ",\"failed\":" + std::to_string(t.failed) + ",\"skipped\":" + std::to_string(t.skipped) +
                                   ",\"filtered\":" + std::to_string(t.filtered) + ",\"error\":" + jsonEscape(t.lastError) + "}");
+    }
+
+    // ---- exports ----
+    if (p == "/api/export")
+    {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            c = cfg;
+        }
+        auto st = exporter.status();
+        std::ostringstream o;
+        o << "{\"dir\":" << jsonEscape(c.exportsDir) << ",\"token\":" << (telegram.hasToken() ? 1 : 0) << ",\"profiles\":[";
+        bool f1 = true;
+        for (auto& s : c.exports)
+        {
+            ExportProfile pr;
+            std::string e;
+            const bool ok = ExportProfile::parse(s.name, s.over, pr, e);
+            ExportManager::Status x;
+            for (auto& y : st) if (y.name == s.name) x = y;
+            if (!f1) o << ',';
+            f1 = false;
+            o << "{\"name\":" << jsonEscape(s.name) << ",\"over\":" << jsonEscape(Config::overToText(s.over))
+              << ",\"valid\":" << (ok ? 1 : 0) << ",\"problem\":" << jsonEscape(ok ? "" : e)
+              << ",\"running\":" << (x.running ? 1 : 0) << ",\"last\":" << x.lastRunMs << ",\"attempt\":" << x.lastAttemptMs
+              << ",\"calls\":" << x.lastCalls << ",\"parts\":" << x.lastParts << ",\"bytes\":" << x.lastBytes
+              << ",\"runs\":" << x.runs << ",\"failures\":" << x.failures << ",\"error\":" << jsonEscape(x.lastError)
+              << ",\"file\":" << jsonEscape(x.lastFile) << '}';
+        }
+        o << "]}";
+        return HttpResponse::json(o.str());
+    }
+    if (p == "/api/export/save" && post)
+    {
+        auto f = req.form();
+        std::string name = f["name"], err;
+        if (!Config::validReceiverName(name))
+            return HttpResponse::json("{\"ok\":0,\"error\":\"name: letters, digits, _ and - (up to 20)\"}", 400);
+        auto over = Config::overFromText(f["over"]);
+        ExportProfile pr;
+        if (!ExportProfile::parse(name, over, pr, err))
+            return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            bool found = false;
+            for (auto& r : cfg.exports)
+                if (r.name == name) { r.over = over; found = true; }
+            if (!found) cfg.exports.push_back({name, over});
+            if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
+            exporter.configure(cfg);
+        }
+        return HttpResponse::json("{\"ok\":1}");
+    }
+    if (p == "/api/export/delete" && post)
+    {
+        std::string name = req.q("name", "");
+        std::lock_guard<std::mutex> lk(cfgMtx);
+        auto it = std::remove_if(cfg.exports.begin(), cfg.exports.end(), [&](const Config::ExportSpec& r) { return r.name == name; });
+        if (it == cfg.exports.end()) return HttpResponse::json("{\"ok\":0,\"error\":\"no such profile\"}", 404);
+        cfg.exports.erase(it, cfg.exports.end());
+        if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
+        exporter.configure(cfg);
+        return HttpResponse::json("{\"ok\":1}");
+    }
+    if (p == "/api/export/run" && post)
+    {
+        std::string err;
+        if (!exporter.runNow(req.q("name", ""), err)) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 404);
+        return HttpResponse::json("{\"ok\":1}");
     }
 
     // ---- receivers ----

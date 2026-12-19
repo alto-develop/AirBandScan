@@ -487,6 +487,17 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <div class="field"><span></span><span><span class="msg" id="icMsg"></span>
             <span class="hint">Save the settings first. Calls are streamed as they are received, before they are classified, so the stream also carries calls that later turn out not to be voice; use “Only these lists” to limit it to chosen frequencies. Between calls the stream carries silence. Needs <span class="mono">libmp3lame</span> and Icecast 2.4 or newer. The password is stored in <span class="mono">airband.conf</span> (owner-only permissions) and never shown again here.</span></span></div>
         </div></div>
+        <div class="panel"><div class="phead"><h2>Export</h2><span class="sub">scheduled ZIP archives of recordings, per list, to disk and/or Telegram chats</span></div><div class="pbody">
+          <label class="field"><span>Archives folder</span><input type="text" name="exports_dir" class="mono" placeholder="exports"></label>
+          <div id="exList"></div>
+          <div class="field" style="margin-top:10px"><span></span><span><button type="button" class="btn sm" id="exAdd">Add export profile</button>
+            <span class="hint">Each profile collects the recordings that appeared since its previous run (the first run covers the last day or interval) and writes MP3 files plus an
+            <span class="mono">index.csv</span> into a ZIP, split into parts of at most <span class="mono">max_part_mb</span> (45) so that Telegram accepts it. Keys:
+            <span class="mono">lists</span> (list names, empty = all), <span class="mono">rx</span>, <span class="mono">kind</span> (voice | voice+review | all), <span class="mono">min_score</span>,
+            <span class="mono">time = 03:00</span> or <span class="mono">every_hours = 6</span>, <span class="mono">keep_dir</span> (1/0), <span class="mono">telegram_chat</span> (a different chat or group for each profile,
+            the bot must be a member; uses the bot token from the Telegram panel), <span class="mono">with_meta</span>, <span class="mono">delete_after</span> (deletes the exported recordings after a successful delivery; Keep is never deleted).
+            Profiles are saved at once, no restart.</span></span></div>
+        </div></div>
         <div class="panel"><div class="phead"><h2>Receivers</h2><span class="sub">each one is a separate scanner; empty = one receiver using the settings above</span></div><div class="pbody">
           <div id="rxList"></div>
           <div class="field" style="margin-top:10px"><span></span><span><select id="rxNewDev" class="sm" title="Device type of the new receiver"></select> <button type="button" class="btn sm" id="rxAdd">Add receiver</button>
@@ -1063,7 +1074,7 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
-const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "telegram_proxy", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
+const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "exports_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "telegram_proxy", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
 const rxKeys = () => Object.keys(cfgLoaded || {}).filter(k => !GLOBAL_KEYS.has(k)).sort().map(k => `<option value="${k}">${k}${k === "ppm" ? " (frequency correction)" : ""}</option>`).join("");
 $("#rxList").onchange = e => { const s = e.target; if (!s.dataset.addkey || !s.value) return; const ta = s.closest(".rxbox").querySelector("textarea"), k = s.value;
   if (!new RegExp("^\\s*" + k + "\\s*=", "m").test(ta.value)) ta.value = ta.value.replace(/\n*$/, "\n") + k + " = " + (cfgLoaded[k] ?? "") + "\n";
@@ -1091,6 +1102,32 @@ $("#rxList").onclick = async e => {
   toast(r.ok ? (a === "save" ? "Saved, receivers restarted" : "Done") : r.error || "Failed");
   await pollStatus(); loadReceivers();
 };
+const EX_TEMPLATE = "lists = \ntime = 03:00\nkeep_dir = 1\ntelegram_chat = \n";
+async function loadExports() {
+  let d; try { d = await api("/api/export"); } catch (e) { return; }
+  const ago2 = t => t ? new Date(t).toLocaleString() : "never";
+  $("#exList").innerHTML = d.profiles.map(x => `<div class="exbox" data-n="${esc(x.name)}" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="mono">${esc(x.name)}</b>
+        <span class="tag ${x.running ? "ok" : x.error || !x.valid ? "warn" : ""}">${x.running ? "running" : !x.valid ? "invalid" : x.error ? "failed" : "idle"}</span>
+        <span class="sub">last success: ${ago2(x.last)}${x.calls ? " · " + x.calls + " calls, " + x.parts + " file(s), " + (x.bytes/1048576).toFixed(1) + " MB" : ""}</span><span style="flex:1"></span>
+        <button type="button" class="btn sm" data-a="run">Run now</button><button type="button" class="btn sm danger" data-a="del">Delete</button></div>
+      ${x.problem ? `<div class="hint" style="color:var(--bad,#b3261e);margin:6px 0">${esc(x.problem)}</div>` : ""}
+      ${x.error ? `<div class="hint" style="color:var(--bad,#b3261e);margin:6px 0">last error: ${esc(x.error)} (retry in 10 minutes)</div>` : ""}
+      <textarea class="mono" rows="${Math.max(4, x.over.split("\n").length)}" style="width:100%;margin-top:8px" placeholder="key = value">${esc(x.over)}</textarea>
+      <div style="margin-top:6px"><button type="button" class="btn sm primary" data-a="save">Save profile</button></div></div>`).join("") ||
+    `<div class="hint">No export profiles yet.</div>` + (d.token ? "" : `<div class="hint">Set the bot token in the Telegram panel first to send archives to Telegram.</div>`);
+}
+$("#exList").onclick = async e => {
+  const a = e.target.dataset.a; if (!a) return; const box = e.target.closest(".exbox"), n = box.dataset.n; let r;
+  if (a === "save") r = await post("/api/export/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent(box.querySelector("textarea").value));
+  else if (a === "del") { if (!confirm("Delete export profile '" + n + "'?")) return; r = await post("/api/export/delete?name=" + encodeURIComponent(n)); }
+  else r = await post("/api/export/run?name=" + encodeURIComponent(n));
+  toast(r.ok ? (a === "run" ? "Export started" : "Saved") : r.error || "Failed");
+  setTimeout(loadExports, a === "run" ? 1500 : 0);
+};
+$("#exAdd").onclick = async () => { const n = prompt("Profile name (letters, digits, _ -):", "export" + ($("#exList").querySelectorAll(".exbox").length + 1)); if (!n) return;
+  const r = await post("/api/export/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent(EX_TEMPLATE.replace("lists = ", "every_hours = 24\nlists = ").replace("time = 03:00\n", "")));
+  toast(r.ok ? "Added" : r.error); loadExports(); };
 async function icStatus() { try { const t = await api("/api/icecast");
   $("#icMsg").textContent = t.enabled ? `${t.connected}/${t.streams} mounts connected · ${(t.bytes/1048576).toFixed(1)} MB sent · reconnects ${t.reconnects}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
 async function tgStatus() { try { const t = await api("/api/telegram");
@@ -1100,7 +1137,7 @@ $("#tgTest").onclick = async () => { $("#tgMsg").textContent = "sending…"; con
 $("#rxAdd").onclick = async () => { const n = prompt("Receiver name (letters, digits, _ -):", "rx" + (((status && status.receivers) || []).length + 1)); if (!n) return;
   const r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("device = " + $("#rxNewDev").value + "\ndevice_serial = \n")); toast(r.ok ? "Added" : r.error); await pollStatus(); loadReceivers(); };
 async function loadConfig() {
-  tgStatus(); icStatus();
+  tgStatus(); icStatus(); loadExports();
   const d = await api("/api/config"); cfgLoaded = d.config; loadReceivers(); const f = $("#cfgForm");
   $("#fDevice").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#rxNewDev").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");

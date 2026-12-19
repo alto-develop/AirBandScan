@@ -32,6 +32,7 @@
 #include <vector>
 
 class FreqRegistry;
+class LiveAudioSink;
 
 class Scanner
 {
@@ -86,6 +87,7 @@ public:
     static constexpr int kMaxCols = 1024;
 
     Scanner(RecordingStore& store, FreqRegistry& reg) : store_(store), reg_(reg) {}
+    void setLiveSink(LiveAudioSink* s) { live_ = s; }
     ~Scanner() { stop(); }
 
     bool start(const Config& cfg, std::string& err);
@@ -138,6 +140,7 @@ private:
 
     RecordingStore& store_;
     FreqRegistry& reg_;
+    LiveAudioSink* live_ = nullptr;
     Config cfg_;
     std::unique_ptr<SdrSource> src_;
     std::thread thread_;

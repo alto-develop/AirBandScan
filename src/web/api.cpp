@@ -110,6 +110,7 @@ void App::applyLists(const Config& c)
     registry.setDir(c.listsDir);
     registry.setActive(c.activeLists);
     telegram.configure(c);
+    icecast.configure(c);
     std::string e;
     if (!registry.reload(e)) logWrite("[lists] %s", e.c_str());
 }
@@ -146,6 +147,7 @@ void App::refreshReceivers(const Config& c)
             keep = std::make_unique<App::Receiver>();
             keep->name = n;
             keep->sc = std::make_unique<Scanner>(a.store, a.registry);
+            keep->sc->setLiveSink(&a.icecast);
         }
         next.push_back(std::move(keep));
     }
@@ -677,6 +679,15 @@ HttpResponse App::route(const HttpRequest& req)
             head("airbandscan_telegram_skipped_total", "counter", "Calls not sent because of the per-minute limit.");
             o << "airbandscan_telegram_skipped_total " << t.skipped << '\n';
         }
+        {
+            auto t = icecast.stats();
+            head("airbandscan_icecast_connected", "gauge", "Icecast mounts with a live connection.");
+            o << "airbandscan_icecast_connected " << t.connected << '\n';
+            head("airbandscan_icecast_bytes_total", "counter", "MP3 bytes sent to Icecast.");
+            o << "airbandscan_icecast_bytes_total " << t.bytes << '\n';
+            head("airbandscan_icecast_reconnects_total", "counter", "Lost Icecast connections.");
+            o << "airbandscan_icecast_reconnects_total " << t.reconnects << '\n';
+        }
         head("airbandscan_storage_bytes", "gauge", "Disk space used by recordings.");
         o << "airbandscan_storage_bytes " << store.totalBytes() << '\n';
 
@@ -836,6 +847,13 @@ HttpResponse App::route(const HttpRequest& req)
         std::string e = telegram.sendTest();
         return HttpResponse::json(std::string("{\"ok\":") + (e.empty() ? "1" : "0") + ",\"error\":" + jsonEscape(e) + "}");
     }
+    if (p == "/api/icecast")
+    {
+        auto t = icecast.stats();
+        return HttpResponse::json("{\"enabled\":" + std::to_string(t.enabled ? 1 : 0) + ",\"streams\":" + std::to_string(t.streams) +
+                                  ",\"connected\":" + std::to_string(t.connected) + ",\"bytes\":" + std::to_string(t.bytes) +
+                                  ",\"reconnects\":" + std::to_string(t.reconnects) + ",\"error\":" + jsonEscape(t.lastError) + "}");
+    }
     if (p == "/api/telegram")
     {
         auto t = telegram.stats();
@@ -928,7 +946,8 @@ HttpResponse App::route(const HttpRequest& req)
                 c = cfg;
             }
             auto form = req.form();
-            if (form["telegram_token"] == "********") form.erase("telegram_token"); // the page never sees the token
+            for (const char* secret : {"telegram_token", "icecast_password"})   // the page never sees secrets
+                if (form[secret] == "********") form.erase(secret);
             if (!c.fromMap(form, err)) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
             {
                 std::lock_guard<std::mutex> lk(cfgMtx);
@@ -957,7 +976,7 @@ HttpResponse App::route(const HttpRequest& req)
         {
             if (!first) o << ',';
             first = false;
-            o << jsonEscape(k) << ':' << jsonEscape(k == "telegram_token" && !v.empty() ? "********" : v);
+            o << jsonEscape(k) << ':' << jsonEscape((k == "telegram_token" || k == "icecast_password") && !v.empty() ? "********" : v);
         }
         o << "},\"devices\":" << deviceTypes() << ",\"mp3\":" << jsonEscape(mp3Backend()) << '}';
         return HttpResponse::json(o.str());

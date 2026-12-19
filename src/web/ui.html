@@ -464,6 +464,19 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <div class="field"><span></span><span><button type="button" class="btn sm" id="tgTest">Send test message</button> <span class="msg" id="tgMsg"></span>
             <span class="hint">Save the settings first. “Only these lists” takes frequencies from the lists on the Frequencies page (an <i>ignore</i> entry never matches), so a list is the way to choose particular frequencies. Telegram allows roughly 20 messages a minute per group; calls over the limit are counted and announced in the chat. The token is stored in <span class="mono">airband.conf</span> (owner-only permissions) and is never shown again here. Needs the <span class="mono">curl</span> tool on the computer.</span></span></div>
         </div></div>
+        <div class="panel"><div class="phead"><h2>Icecast</h2><span class="sub">live audio of calls as an MP3 stream</span></div><div class="pbody">
+          <label class="field"><span>Stream to Icecast</span><span><input type="checkbox" name="icecast_enabled"></span></label>
+          <label class="field"><span>Server</span><span><input type="text" name="icecast_host" class="mono" style="width:60%" placeholder="127.0.0.1"> : <input type="number" name="icecast_port" min="1" max="65535" style="width:80px"></span></label>
+          <label class="field"><span>Mount</span><input type="text" name="icecast_mount" class="mono" placeholder="/airband"></label>
+          <label class="field"><span>Source user</span><input type="text" name="icecast_user" class="mono" placeholder="source"></label>
+          <label class="field"><span>Source password</span><input type="password" name="icecast_password" class="mono" autocomplete="off"></label>
+          <label class="field"><span>Stream name</span><input type="text" name="icecast_name" placeholder="AirBandScan"></label>
+          <label class="field"><span>Bitrate (kbit/s)</span><input type="number" name="icecast_bitrate" min="16" max="128" step="8"></label>
+          <label class="field"><span>Mounts</span><select name="icecast_mode"><option value="mixed">One mixed mount</option><option value="per_receiver">One mount per receiver (/airband-NAME)</option></select></label>
+          <label class="field"><span>Only these lists</span><input type="text" name="icecast_lists" class="mono" placeholder="empty = every frequency"></label>
+          <div class="field"><span></span><span><span class="msg" id="icMsg"></span>
+            <span class="hint">Save the settings first. Calls are streamed as they are received, before they are classified, so the stream also carries calls that later turn out not to be voice; use “Only these lists” to limit it to chosen frequencies. Between calls the stream carries silence. Needs <span class="mono">libmp3lame</span> and Icecast 2.4 or newer. The password is stored in <span class="mono">airband.conf</span> (owner-only permissions) and never shown again here.</span></span></div>
+        </div></div>
         <div class="panel"><div class="phead"><h2>Receivers</h2><span class="sub">each one is a separate scanner; empty = one receiver using the settings above</span></div><div class="pbody">
           <div id="rxList"></div>
           <div class="field" style="margin-top:10px"><span></span><span><select id="rxNewDev" class="sm" title="Device type of the new receiver"></select> <button type="button" class="btn sm" id="rxAdd">Add receiver</button>
@@ -1038,7 +1051,7 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
-const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url"]);
+const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
 const rxKeys = () => Object.keys(cfgLoaded || {}).filter(k => !GLOBAL_KEYS.has(k)).sort().map(k => `<option value="${k}">${k}${k === "ppm" ? " (frequency correction)" : ""}</option>`).join("");
 $("#rxList").onchange = e => { const s = e.target; if (!s.dataset.addkey || !s.value) return; const ta = s.closest(".rxbox").querySelector("textarea"), k = s.value;
   if (!new RegExp("^\\s*" + k + "\\s*=", "m").test(ta.value)) ta.value = ta.value.replace(/\n*$/, "\n") + k + " = " + (cfgLoaded[k] ?? "") + "\n";
@@ -1066,6 +1079,8 @@ $("#rxList").onclick = async e => {
   toast(r.ok ? (a === "save" ? "Saved, receivers restarted" : "Done") : r.error || "Failed");
   await pollStatus(); loadReceivers();
 };
+async function icStatus() { try { const t = await api("/api/icecast");
+  $("#icMsg").textContent = t.enabled ? `${t.connected}/${t.streams} mounts connected · ${(t.bytes/1048576).toFixed(1)} MB sent · reconnects ${t.reconnects}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
 async function tgStatus() { try { const t = await api("/api/telegram");
   $("#tgMsg").textContent = t.enabled ? `sent ${t.sent} · failed ${t.failed} · skipped ${t.skipped} · filtered out ${t.filtered}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
 $("#tgTest").onclick = async () => { $("#tgMsg").textContent = "sending…"; const r = await post("/api/telegram/test");
@@ -1073,7 +1088,7 @@ $("#tgTest").onclick = async () => { $("#tgMsg").textContent = "sending…"; con
 $("#rxAdd").onclick = async () => { const n = prompt("Receiver name (letters, digits, _ -):", "rx" + (((status && status.receivers) || []).length + 1)); if (!n) return;
   const r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("device = " + $("#rxNewDev").value + "\ndevice_serial = \n")); toast(r.ok ? "Added" : r.error); await pollStatus(); loadReceivers(); };
 async function loadConfig() {
-  tgStatus();
+  tgStatus(); icStatus();
   const d = await api("/api/config"); cfgLoaded = d.config; loadReceivers(); const f = $("#cfgForm");
   $("#fDevice").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#rxNewDev").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");

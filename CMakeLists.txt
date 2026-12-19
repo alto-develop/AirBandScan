@@ -71,6 +71,7 @@ add_executable(airbandscan
     src/engine/recording_store.cpp
     src/engine/freq_registry.cpp
     src/notify/telegram.cpp
+    src/notify/icecast.cpp
     src/audio/audio_files.cpp
     src/web/http_server.cpp
     src/web/api.cpp
@@ -214,3 +215,9 @@ add_executable(telegram_test EXCLUDE_FROM_ALL tests/telegram_test.cpp src/notify
     src/engine/recording_store.cpp src/engine/config.cpp src/sdr/rtl_tcp_source.cpp src/sat/image.cpp src/util/log.cpp src/audio/audio_files.cpp)
 target_include_directories(telegram_test PRIVATE src third_party)
 target_link_libraries(telegram_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
+# Icecast streamer (helpers + fake server): ninja -C build icecast_test && ./build/icecast_test
+add_executable(icecast_test EXCLUDE_FROM_ALL tests/icecast_test.cpp src/notify/icecast.cpp src/engine/freq_registry.cpp
+    src/engine/config.cpp src/sdr/rtl_tcp_source.cpp src/util/log.cpp src/audio/audio_files.cpp)
+target_include_directories(icecast_test PRIVATE src third_party)
+target_link_libraries(icecast_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

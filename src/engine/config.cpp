@@ -134,6 +134,16 @@ std::map<std::string, std::string> Config::toMap() const
     m["mp3_auto"] = mp3Auto ? "1" : "0";
     m["mp3_bitrate"] = std::to_string(mp3Bitrate);
     m["keep_other"] = keepOther ? "1" : "0";
+    m["icecast_enabled"] = icecastEnabled ? "1" : "0";
+    m["icecast_host"] = icecastHost;
+    m["icecast_port"] = std::to_string(icecastPort);
+    m["icecast_mount"] = icecastMount;
+    m["icecast_user"] = icecastUser;
+    m["icecast_password"] = icecastPassword;
+    m["icecast_name"] = icecastName;
+    m["icecast_bitrate"] = std::to_string(icecastBitrate);
+    m["icecast_mode"] = icecastMode;
+    m["icecast_lists"] = icecastLists;
     m["telegram_enabled"] = telegramEnabled ? "1" : "0";
     m["telegram_token"] = telegramToken;
     m["telegram_chat"] = telegramChat;
@@ -258,6 +268,24 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "mp3_auto") c.mp3Auto = toBool(v);
         else if (key == "mp3_bitrate") { if (!needNum(8, 64)) return false; c.mp3Bitrate = (int)d; }
         else if (key == "keep_other") c.keepOther = toBool(v);
+        else if (key == "icecast_enabled") c.icecastEnabled = toBool(v);
+        else if (key == "icecast_host") c.icecastHost = v;
+        else if (key == "icecast_port") { if (!needNum(1, 65535)) return false; c.icecastPort = (int)d; }
+        else if (key == "icecast_mount")
+        {
+            if (v.empty() || v[0] != '/' || v.find_first_of(" \r\n\t") != std::string::npos) { err = "icecast_mount: must start with / and have no spaces"; return false; }
+            c.icecastMount = v;
+        }
+        else if (key == "icecast_user") c.icecastUser = v;
+        else if (key == "icecast_password") c.icecastPassword = v;
+        else if (key == "icecast_name") c.icecastName = v;
+        else if (key == "icecast_bitrate") { if (!needNum(16, 128)) return false; c.icecastBitrate = (int)d; }
+        else if (key == "icecast_mode")
+        {
+            if (v != "mixed" && v != "per_receiver") { err = "icecast_mode: expected mixed or per_receiver"; return false; }
+            c.icecastMode = v;
+        }
+        else if (key == "icecast_lists") c.icecastLists = v;
         else if (key == "telegram_enabled") c.telegramEnabled = toBool(v);
         else if (key == "telegram_token") c.telegramToken = v;
         else if (key == "telegram_chat") c.telegramChat = v;
@@ -324,7 +352,9 @@ bool Config::isGlobalKey(const std::string& k)
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",
                               "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image",
-                              "telegram_api_url"};
+                              "telegram_api_url",
+                              "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password",
+                              "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"};
     for (const char* s : g)
         if (k == s) return true;
     return false;

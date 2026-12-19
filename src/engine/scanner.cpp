@@ -692,7 +692,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         int64_t startMs = nowMs() - (int64_t)((ringHeadSample_ - blk->firstSample) * 1000.0 / fs_);
 
         auto ch = std::make_shared<Channel>(nextId_++, cfg_, store_, fs_, centerHz_, f,
-                                            blk->firstSample, startMs, &reg_);
+                                            blk->firstSample, startMs, &reg_, live_);
         ch->push(blk);
         ch->noteActive(frameEnd, rel[p], sm[p]);
         active_.push_back({ch, (int)std::lround((f - centerHz_) / binHz_) + N_ / 2});

@@ -1,5 +1,6 @@
 #include "engine/channel.h"
 #include "engine/freq_registry.h"
+#include "engine/live_sink.h"
 
 #include "audio/audio_files.h"
 #include "dsp/channelizer.h"
@@ -61,8 +62,8 @@ struct Channel::Dsp
 
 Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
                  double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
-                 const FreqRegistry* reg)
-    : reg_(reg), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
+                 const FreqRegistry* reg, LiveAudioSink* live)
+    : reg_(reg), live_(live), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
       firstSample_(firstSample), startMs_(startMs), lastActive_(firstSample)
 {
     // A list entry can set modulation, bandwidth and a label for its channel;
@@ -150,6 +151,7 @@ void Channel::worker()
     {
         logWrite("[chan %d] finish failed: %s", id_, e.what());
     }
+    if (live_) live_->end(cfg_.receiverName, id_);
     finished_.store(true);
 }
 
@@ -170,6 +172,21 @@ void Channel::process(const IqBlock& b)
     else
         d.am.process(d.iq, d.audio, d.carrier);
     spectrogramFeed(d.iq);
+
+    if (live_ && d.audio.size() > a0 && d.carrier.size() >= d.audio.size())
+    {
+        // Same squelch and soft limiter as the saved file, but with a running carrier reference.
+        std::vector<float> chunk(d.audio.size() - a0);
+        for (size_t i = 0; i < chunk.size(); ++i)
+        {
+            const float cv = d.carrier[a0 + i];
+            liveRef_ = std::max(liveRef_ * 0.99995f, cv);
+            const float target = liveRef_ > 1e-9f ? std::clamp((cv / liveRef_ - 0.4f) / 0.3f, 0.f, 1.f) : 0.f;
+            liveGate_ += (target - liveGate_) * (target > liveGate_ ? 0.02f : 0.005f);
+            chunk[i] = (float)(std::tanh(1.1 * d.audio[a0 + i]) * 0.89) * liveGate_;
+        }
+        live_->push(cfg_.receiverName, id_, freqHz_, chunk.data(), chunk.size());
+    }
 
     if (d.audio.size() > a0)
     {

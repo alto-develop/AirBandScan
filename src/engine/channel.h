@@ -29,13 +29,14 @@ struct IqBlock
 using IqBlockPtr = std::shared_ptr<const IqBlock>;
 
 class FreqRegistry;
+class LiveAudioSink;
 
 class Channel
 {
 public:
     Channel(int id, const Config& cfg, RecordingStore& store, double fs,
             double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
-            const FreqRegistry* reg = nullptr);
+            const FreqRegistry* reg = nullptr, LiveAudioSink* live = nullptr);
     ~Channel();
 
     void push(IqBlockPtr b);
@@ -60,6 +61,8 @@ public:
 
 private:
     const FreqRegistry* reg_ = nullptr;
+    LiveAudioSink* live_ = nullptr;
+    float liveRef_ = 0.f, liveGate_ = 0.f; // running carrier reference and squelch state of the live tap
     std::string label_;
     void worker();
     void process(const IqBlock& b);

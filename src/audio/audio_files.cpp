@@ -202,6 +202,46 @@ std::string mp3Backend()
 
 bool mp3Available() { return mp3Backend() != "none"; }
 
+bool Mp3Stream::open(int inRate, int outRate, int kbps, std::string& err)
+{
+    close();
+    std::call_once(g_once, loadLame);
+    if (!g_lame.ok) { err = "libmp3lame not found (install libmp3lame0)"; return false; }
+    Lame& L = g_lame;
+    lame_t g = L.init();
+    if (!g) { err = "lame_init failed"; return false; }
+    L.set_in_samplerate(g, inRate);
+    L.set_out_samplerate(g, outRate);
+    L.set_num_channels(g, 1);
+    L.set_mode(g, 3); // MONO
+    L.set_brate(g, kbps);
+    L.set_quality(g, 5);
+    if (L.init_params(g) < 0)
+    {
+        L.close(g);
+        err = "lame_init_params failed";
+        return false;
+    }
+    handle_ = g;
+    return true;
+}
+
+bool Mp3Stream::encode(const int16_t* pcm, int n, std::vector<uint8_t>& out)
+{
+    if (!handle_) return false;
+    unsigned char buf[16384];
+    int w = g_lame.encode_buffer(handle_, pcm, pcm, n, buf, (int)sizeof(buf));
+    if (w < 0) return false;
+    out.insert(out.end(), buf, buf + w);
+    return true;
+}
+
+void Mp3Stream::close()
+{
+    if (handle_) g_lame.close(handle_);
+    handle_ = nullptr;
+}
+
 bool encodeMp3(const std::vector<int16_t>& pcm, int rate, int kbps,
                const std::string& outPath, std::string& err)
 {

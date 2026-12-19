@@ -325,6 +325,20 @@ tool (install it if missing: `sudo apt install curl`), so no TLS library is need
 Keep the chat private: recordings of radio traffic may be subject to local rules about publishing them.
 For a self-hosted Bot API server set `telegram_api_url` in `airband.conf`.
 
+## Icecast live stream
+
+Settings → Icecast streams the audio of calls as they are received to an Icecast (or Shoutcast-compatible
+`SOURCE`) server as MP3, the way rtl_airband does. Configure host, port, mount, source user and password, bitrate (16-128 kbit/s),
+and choose **one mixed mount** (`/airband`, simultaneous calls are mixed) or **one mount per receiver** (`/airband-NAME`).
+Between calls the stream carries silence, so listeners stay connected; a lost connection is retried every 5 s.
+
+* `icecast_lists` limits the stream to the frequencies of the named lists (empty = everything).
+* Calls are streamed before they are classified, so the stream can also contain calls that later turn out not to be voice.
+* Needs `libmp3lame` (same as MP3 recordings) and Icecast 2.4 or newer (`PUT`, with a fallback to `SOURCE`).
+* The source password is stored in `airband.conf` (owner-only permissions), never shown again in the web page
+  and never put on a command line. `GET /api/icecast` and the `airbandscan_icecast_*` metrics show the state.
+* Test: `ninja -C build icecast_test && ./build/icecast_test` (fake Icecast server, no network).
+
 ## Monitoring: Prometheus and Grafana
 
 `GET /metrics` returns Prometheus text format: per receiver `airbandscan_receiver_up`, `_sample_rate_hz`,
@@ -345,6 +359,7 @@ machine, bind to the LAN address (not `0.0.0.0` on a routed network) and restric
 | Method | Path | Description |
 |---|---|---|
 | GET / POST | `/api/telegram` · `/api/telegram/test` | Telegram counters · send a test message |
+| GET | `/api/icecast` | Icecast stream state: mounts connected, bytes sent, reconnects |
 | GET | `/metrics` | Prometheus metrics (see Monitoring) |
 | GET | `/api/status` | scanner state, live calls, counts |
 | GET | `/api/spectrum` | live spectrum and noise floor |

@@ -81,6 +81,18 @@ struct Config
     bool        telegramImage = true;  // spectrogram picture before the audio
     std::string telegramApiUrl = "https://api.telegram.org";
 
+    // ---- Icecast live stream (global) ----
+    bool        icecastEnabled = false;
+    std::string icecastHost = "127.0.0.1";
+    int         icecastPort = 8000;
+    std::string icecastMount = "/airband";
+    std::string icecastUser = "source";
+    std::string icecastPassword;
+    std::string icecastName = "AirBandScan";
+    int         icecastBitrate = 32;            // kbps, mono, 16 kHz
+    std::string icecastMode = "mixed";          // mixed: one mount | per_receiver: mount-<receiver>
+    std::string icecastLists;                   // only frequencies of these lists; empty = everything
+
     bool   keepOther = true; // keep audio + spectrogram of non-voice signals
     int    retentionDays = 0; // 0 = keep forever
     double maxStorageGb = 0.0;     // 0 = no limit; oldest recordings go first

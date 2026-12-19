@@ -68,6 +68,7 @@ add_executable(airbandscan
     src/engine/scanner.cpp
     src/engine/channel.cpp
     src/engine/classifier.cpp
+    src/engine/vad.cpp
     src/engine/recording_store.cpp
     src/engine/freq_registry.cpp
     src/notify/telegram.cpp
@@ -180,7 +181,7 @@ install(TARGETS airbandscan RUNTIME DESTINATION bin)
 # ---------------------------------------------------------------------------
 add_executable(hop_test EXCLUDE_FROM_ALL
     tests/hop_test.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
-    src/engine/classifier.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
+    src/engine/classifier.cpp src/engine/vad.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
     src/sdr/rtl_sdr_source.cpp src/sdr/rtl_tcp_source.cpp src/sdr/wav_file_source.cpp src/dsp/jfft.cpp src/util/log.cpp)
 target_include_directories(hop_test PRIVATE src tests ${RTLSDR_INCLUDE_DIRS})
 target_compile_definitions(hop_test PRIVATE AIRBANDSCAN_SIM _USE_MATH_DEFINES)
@@ -221,3 +222,7 @@ add_executable(icecast_test EXCLUDE_FROM_ALL tests/icecast_test.cpp src/notify/i
     src/engine/config.cpp src/sdr/rtl_tcp_source.cpp src/util/log.cpp src/audio/audio_files.cpp)
 target_include_directories(icecast_test PRIVATE src third_party)
 target_link_libraries(icecast_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
+# Built-in VAD on synthetic audio: ninja -C build vad_test && ./build/vad_test
+add_executable(vad_test EXCLUDE_FROM_ALL tests/vad_test.cpp src/engine/vad.cpp)
+target_include_directories(vad_test PRIVATE src)

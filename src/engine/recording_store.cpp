@@ -107,6 +107,9 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     f << "reason=" << r.reason << "\n";
     f << "rx=" << r.rx << "\n";
     f << "hf_ratio=" << r.hfRatio << "\nflatness=" << r.flatness << "\nsteady_frac=" << r.steadyFrac << "\n";
+    if (r.vadFrac >= 0)
+        f << "vad_frac=" << r.vadFrac << "\nvad_lead_ms=" << r.vadLeadMs << "\nvad_tail_ms=" << r.vadTailMs
+          << "\nvad_pause_ms=" << r.vadPauseMs << "\nvad_engine=" << r.vadEngine << "\n";
     { std::string l = r.label; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; f << "label=" << l << "\n"; }
     return (bool)f;
 }
@@ -154,6 +157,11 @@ void RecordingStore::load()
         r.hfRatio = kv.count("hf_ratio") ? std::atof(kv["hf_ratio"].c_str()) : -1;
         r.flatness = kv.count("flatness") ? std::atof(kv["flatness"].c_str()) : -1;
         r.steadyFrac = kv.count("steady_frac") ? std::atof(kv["steady_frac"].c_str()) : -1;
+        r.vadFrac = kv.count("vad_frac") ? std::atof(kv["vad_frac"].c_str()) : -1;
+        r.vadLeadMs = kv.count("vad_lead_ms") ? std::atoi(kv["vad_lead_ms"].c_str()) : 0;
+        r.vadTailMs = kv.count("vad_tail_ms") ? std::atoi(kv["vad_tail_ms"].c_str()) : 0;
+        r.vadPauseMs = kv.count("vad_pause_ms") ? std::atoi(kv["vad_pause_ms"].c_str()) : 0;
+        r.vadEngine = kv["vad_engine"];
         r.keep = kv["keep"] == "1";
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";
@@ -415,6 +423,7 @@ std::vector<RecordingStore::FreqStat> RecordingStore::freqTable()
         s.scoreSum += r.score;
         s.lastMs = std::max(s.lastMs, r.startMs);
         if (r.keep) ++s.kept;
+        if (r.vadFrac >= 0) { ++s.vadN; s.vadSum += r.vadFrac; }
         if (r.hfRatio >= 0 && r.flatness >= 0 && r.steadyFrac >= 0)
         {
             ++s.featN;

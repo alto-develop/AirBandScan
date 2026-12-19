@@ -35,6 +35,9 @@ struct RecordingInfo
     bool    hasMp3 = false;
     bool    hasSpg = false;
     bool    keep = false;     // protected from rotation and bulk delete
+    double  vadFrac = -1;                      // share of the call with speech (vad.h); -1 = not measured
+    int     vadLeadMs = 0, vadTailMs = 0, vadPauseMs = 0;
+    std::string vadEngine;
     double  hfRatio = -1, flatness = -1, steadyFrac = -1; // classifier features, see classifier.h
     std::string rx;           // receiver that recorded it
     std::string label;        // name of the frequency from the lists at record time
@@ -112,6 +115,8 @@ public:
         int     kept = 0;
         int     featN = 0;                 // recordings with measured features
         double  hfSum = 0.0, flatSum = 0.0, steadySum = 0.0;
+        int     vadN = 0;                  // recordings with a VAD measurement
+        double  vadSum = 0.0;
     };
     std::vector<FreqStat> freqTable();
 

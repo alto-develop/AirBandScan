@@ -39,6 +39,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
       << ",\"hf\":" << fmt(r.hfRatio, 2) << ",\"fl\":" << fmt(r.flatness, 2) << ",\"sf\":" << fmt(r.steadyFrac, 2)
+      << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs
       << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
@@ -747,12 +748,14 @@ HttpResponse App::route(const HttpRequest& req)
                 else if (s && s->featN >= 3 && s->voice == 0 && hf > 0.30 && fl > 0.45) hint = "digital";
                 else if (s && s->other >= 5 && s->voice == 0 && s->doubtful == 0 && avg < 0.2) hint = "interference";
                 else if (s && s->voice + s->doubtful >= 3 && avg > 0.4) hint = "voice";
+                else if (s && s->vadN >= 5 && s->voice == 0 && s->vadSum / s->vadN < 0.10) hint = "nospeech";
+                else if (s && s->vadN >= 5 && s->voice >= 3 && s->vadSum / s->vadN < 0.30) hint = "sparse";
             }
             o << "{\"f\":" << fmt(f, 0) << ",\"n\":" << n
               << ",\"voice\":" << (s ? s->voice : 0) << ",\"doubtful\":" << (s ? s->doubtful : 0)
               << ",\"other\":" << (s ? s->other : 0) << ",\"dur\":" << (s ? s->durationMs : 0)
               << ",\"avg\":" << fmt(avg, 2) << ",\"hf\":" << fmt(s && s->featN ? s->hfSum / s->featN : -1, 2)
-              << ",\"fl\":" << fmt(s && s->featN ? s->flatSum / s->featN : -1, 2) << ",\"last\":" << (s ? s->lastMs : 0)
+              << ",\"fl\":" << fmt(s && s->featN ? s->flatSum / s->featN : -1, 2) << ",\"vad\":" << fmt(s && s->vadN ? s->vadSum / s->vadN : -1, 2) << ",\"last\":" << (s ? s->lastMs : 0)
               << ",\"kept\":" << (s ? s->kept : 0)
               << ",\"rule\":" << jsonEscape(e ? e->rule : "") << ",\"list\":" << jsonEscape(e ? e->list : "")
               << ",\"label\":" << jsonEscape(e ? e->label : "") << ",\"hint\":" << jsonEscape(hint) << '}';

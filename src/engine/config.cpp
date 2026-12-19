@@ -127,6 +127,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["noise_learn_ms"] = std::to_string(noiseLearnMs);
     m["voice_threshold"] = num(voiceThreshold, 2);
     m["doubtful_threshold"] = num(doubtfulThreshold, 2);
+    m["vad_engine"] = vadEngine;
     m["scan_mode"] = scanMode;
     m["active_lists"] = activeLists;
     m["lists_dir"] = listsDir;
@@ -257,6 +258,11 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "noise_learn_ms") { if (!needNum(200, 30000)) return false; c.noiseLearnMs = (int)d; }
         else if (key == "voice_threshold") { if (!needNum(0, 1)) return false; c.voiceThreshold = d; }
         else if (key == "doubtful_threshold") { if (!needNum(0, 1)) return false; c.doubtfulThreshold = d; }
+        else if (key == "vad_engine")
+        {
+            if (v != "off" && v != "builtin") { err = "vad_engine: expected off or builtin"; return false; }
+            c.vadEngine = v;
+        }
         else if (key == "scan_mode")
         {
             if (v != "search" && v != "lists" && v != "new") { err = "scan_mode: expected search, lists or new"; return false; }

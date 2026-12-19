@@ -6,6 +6,7 @@
 #include "dsp/channelizer.h"
 #include "dsp/jfft.h"
 #include "engine/classifier.h"
+#include "engine/vad.h"
 #include "util/log.h"
 
 #include <algorithm>
@@ -254,6 +255,9 @@ void Channel::finish()
     }
 
     VoiceVerdict v = classifyVoice(audio, carrier, cfg_.voiceThreshold);
+    std::string vadErr;
+    VadResult vad;
+    if (VadEngine* ve = vadEngineFor(cfg_.vadEngine, vadErr)) vad = ve->analyse(audio, carrier);
     // Frequency rule "voice": we know this frequency carries speech, so the
     // recording counts as voice whatever the classifier says. The real score
     // stays in the record.
@@ -299,6 +303,14 @@ void Channel::finish()
     r.hfRatio = v.hfRatio;
     r.flatness = v.flatness;
     r.steadyFrac = v.steadyFrac;
+    if (vad.valid)
+    {
+        r.vadFrac = vad.speechFrac;
+        r.vadLeadMs = vad.leadMs;
+        r.vadTailMs = vad.tailMs;
+        r.vadPauseMs = vad.longestPauseMs;
+        r.vadEngine = vad.engine;
+    }
     r.doubtful = doubtful;
     r.ruleVoice = ruleVoice;
     r.score = v.score;

@@ -56,6 +56,7 @@ struct Config
     // Between this and voiceThreshold a signal is "doubtful": it goes to the
     // review queue instead of the voice list. >= voiceThreshold disables the band.
     double doubtfulThreshold = 0.30;
+    std::string vadEngine = "builtin"; // off | builtin: speech activity measured and recorded, decisions unchanged
 
     // ---- Frequency lists (CSV files, see freq_registry.h) ----
     // search: scan the ranges, record everything except "ignore" entries

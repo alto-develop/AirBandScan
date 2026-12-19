@@ -306,6 +306,18 @@ page uses them for two extra hints: *noise-like spectrum* (digital mode or noise
 (stuck transmitter or spur?). The thresholds are first guesses that have not been tuned on real recordings:
 use the To review queue to confirm or reject, then adjust before letting these features change decisions.
 
+## Speech activity (VAD)
+
+Every call is also measured by a small built-in voice-activity detector (no extra software, nothing to install): the share of
+the call that carries speech (`vad_frac`), the silence before the first and after the last speech (`vad_lead_ms`, `vad_tail_ms`) and the longest pause
+inside (`vad_pause_ms`). The values are written to the `.meta` file, shown in the tooltip of the cards, and the Frequencies page
+adds two hints: *no speech activity found* and *voice, but mostly silence*.
+
+For now it is **measurement only**: it changes no voice / doubtful decision and cuts no audio, so you can compare it
+with your own review decisions first. Setting `vad_engine = off` (per receiver or global) turns it off. The scanner never depends on
+a neural model; `src/engine/vad.h` has a small `VadEngine` interface so an optional, run-time loaded engine can be added later.
+Test: `ninja -C build vad_test && ./build/vad_test`.
+
 ## Telegram notifications
 
 Settings → **Telegram** sends selected calls to a chat: a spectrogram picture with the frequency, label, time,

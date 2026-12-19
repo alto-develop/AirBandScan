@@ -433,6 +433,8 @@ table.ft th.sorted.desc::after{content:" ▼"}
         <div class="panel"><div class="phead"><h2>Voice detection &amp; output</h2></div><div class="pbody">
           <label class="field"><span>Voice threshold</span><span class="inline"><input type="range" name="voice_threshold" min="0" max="1" step="0.05" id="fThr" style="flex:1"><span class="mono" id="fThrV"></span></span></label>
           <div class="field"><span></span><span class="hint">Score needed to count as voice. Lower keeps more (and more noise).</span></div>
+          <label class="field"><span>Speech activity (VAD)</span><select name="vad_engine"><option value="builtin">Measure (built-in, no extra software)</option><option value="off">Off</option></select></label>
+          <div class="field"><span></span><span class="hint">Measures the share of speech, silence before and after and the longest pause of each call. It is only recorded and shown on the cards and as hints; it does not change what counts as voice.</span></div>
           <label class="field"><span>Review from score</span><span class="inline"><input type="range" name="doubtful_threshold" min="0" max="1" step="0.05" id="fDbt" style="flex:1"><span class="mono" id="fDbtV"></span></span></label>
           <div class="field"><span></span><span class="hint">Between this and the voice threshold a signal is “doubtful” and goes to the To review queue. Set equal to the voice threshold to turn the queue off.</span></div>
           <label class="field"><span>Recordings folder</span><input type="text" name="recordings_dir"></label>
@@ -716,7 +718,7 @@ async function loadVoice(reset) {
       <div class="freq mono">${fmtF(r.f)}<small>${r.lb ? esc(r.lb) + " · " : ""}${multiRx() && r.rx ? esc(r.rx) + " · " : ""}${fmtDur(r.d)} · +${Math.round(r.pk)} dB</small></div>
       <div class="wave" title="Click to seek"><canvas></canvas><div class="prog"></div></div>
       <div class="acts">
-        <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
+        <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}${r.vad >= 0 ? " · speech " + Math.round(r.vad*100) + "% · lead " + (r.vl/1000).toFixed(1) + "s · tail " + (r.vt/1000).toFixed(1) + "s · longest pause " + (r.vp/1000).toFixed(1) + "s" : ""}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
         <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
         <a class="btn sm" href="/rec/${r.id}.wav?dl=1" title="Download WAV">${ICON.dl}WAV</a>
         <button class="btn sm" data-act="keep" title="Protect from rotation and bulk delete">${r.k ? "★ Kept" : "☆ Keep"}</button>
@@ -749,7 +751,7 @@ function cardHtml(r, review) {
       <div class="info">
         <div class="row"><b class="mono" style="font-size:15px">${fmtF(r.f)} MHz</b>${r.lb ? `<span class="tag">${esc(r.lb)}</span>` : ""}${multiRx() && r.rx ? `<span class="tag">${esc(r.rx)}</span>` : ""}<span class="mono" style="color:var(--muted)">${dayLabel(r.t)} ${fmtTime(r.t)} · ${fmtDur(r.d)}</span></div>
         <div class="reason">${esc(r.r)}</div>
-        <div class="row"><span class="tag warn" title="voiced ${r.vf} · spread ${r.ls} dB · modulation ${r.md}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}">score ${r.s.toFixed(2)} · +${Math.round(r.pk)} dB</span>
+        <div class="row"><span class="tag warn" title="voiced ${r.vf} · spread ${r.ls} dB · modulation ${r.md}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}${r.vad >= 0 ? " · speech " + Math.round(r.vad*100) + "% · lead " + (r.vl/1000).toFixed(1) + "s · tail " + (r.vt/1000).toFixed(1) + "s · longest pause " + (r.vp/1000).toFixed(1) + "s" : ""}">score ${r.s.toFixed(2)} · +${Math.round(r.pk)} dB</span>
           <span class="acts">
             <button class="play" style="width:30px;height:30px" title="Listen">${ICON.play}</button>
             <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
@@ -863,7 +865,7 @@ function renderFreqTable() {
     .sort(ftCmp);
   document.querySelectorAll("table.ft th[data-s]").forEach(h => { h.classList.toggle("sorted", h.dataset.s === ftSort.k); h.classList.toggle("desc", h.dataset.s === ftSort.k && ftSort.desc); });
   $("#ftTotal").textContent = ftRows.length + " frequencies";
-  const hintText = {interference: "looks like interference", voice: "looks like voice", digital: "noise-like spectrum: digital mode or noise?", steady: "steady carrier or tone, long: stuck transmitter or spur?"};
+  const hintText = {interference: "looks like interference", voice: "looks like voice", digital: "noise-like spectrum: digital mode or noise?", steady: "steady carrier or tone, long: stuck transmitter or spur?", nospeech: "no speech activity found in the recordings", sparse: "voice, but mostly silence: squelch too low or long pauses?"};
   $("#ftBody").innerHTML = rows.map(x => `<tr data-f="${x.f}">
     <td class="mono"><a href="#voice" data-go="1">${fmtF(x.f)}</a></td><td>${esc(x.label || "")}</td>
     <td class="num">${x.voice}</td><td class="num">${x.doubtful}</td><td class="num">${x.other}</td>

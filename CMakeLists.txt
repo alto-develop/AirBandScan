@@ -75,6 +75,7 @@ add_executable(airbandscan
     src/notify/icecast.cpp
     src/export/zip_writer.cpp
     src/export/exporter.cpp
+    src/adsb/adsb.cpp
     src/audio/audio_files.cpp
     src/web/http_server.cpp
     src/web/api.cpp
@@ -244,3 +245,8 @@ add_executable(export_test EXCLUDE_FROM_ALL tests/export_test.cpp src/export/exp
     src/audio/audio_files.cpp src/sdr/rtl_tcp_source.cpp src/sat/image.cpp src/util/log.cpp)
 target_include_directories(export_test PRIVATE src third_party)
 target_link_libraries(export_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
+# ADS-B monitor (aircraft.json of an external decoder): ninja -C build adsb_test && ./build/adsb_test
+add_executable(adsb_test EXCLUDE_FROM_ALL tests/adsb_test.cpp src/adsb/adsb.cpp src/engine/config.cpp src/util/log.cpp src/sdr/rtl_tcp_source.cpp)
+target_include_directories(adsb_test PRIVATE src third_party)
+target_link_libraries(adsb_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

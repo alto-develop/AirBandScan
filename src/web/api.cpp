@@ -115,6 +115,7 @@ void App::applyLists(const Config& c)
     telegram.configure(c);
     icecast.configure(c);
     exporter.configure(c);
+    adsb.configure(c);
     std::string e;
     if (!registry.reload(e)) logWrite("[lists] %s", e.c_str());
 }
@@ -700,6 +701,20 @@ HttpResponse App::route(const HttpRequest& req)
             head("airbandscan_export_last_success_timestamp_seconds", "gauge", "Unix time of the last successful export per profile.");
             for (auto& x : ex) o << "airbandscan_export_last_success_timestamp_seconds{profile=\"" << x.name << "\"} " << x.lastRunMs / 1000 << '\n';
         }
+        if (adsb.enabled())
+        {
+            AdsbSnapshot s = adsb.snapshot();
+            head("airbandscan_adsb_up", "gauge", "1 when the ADS-B decoder output was read successfully.");
+            o << "airbandscan_adsb_up " << (s.ok ? 1 : 0) << '\n';
+            head("airbandscan_adsb_aircraft", "gauge", "Aircraft currently tracked by the ADS-B decoder.");
+            o << "airbandscan_adsb_aircraft " << s.aircraft.size() << '\n';
+            head("airbandscan_adsb_aircraft_with_position", "gauge", "Tracked aircraft with a decoded position.");
+            o << "airbandscan_adsb_aircraft_with_position " << s.withPos << '\n';
+            head("airbandscan_adsb_max_range_km", "gauge", "Longest distance of an aircraft with a position since local midnight.");
+            o << "airbandscan_adsb_max_range_km " << s.maxRangeTodayKm << '\n';
+            head("airbandscan_adsb_messages_total", "counter", "Messages decoded (counter of the external decoder).");
+            o << "airbandscan_adsb_messages_total " << s.messagesTotal << '\n';
+        }
         head("airbandscan_storage_bytes", "gauge", "Disk space used by recordings.");
         o << "airbandscan_storage_bytes " << store.totalBytes() << '\n';
 
@@ -874,6 +889,36 @@ HttpResponse App::route(const HttpRequest& req)
         return HttpResponse::json("{\"enabled\":" + std::to_string(t.enabled ? 1 : 0) + ",\"sent\":" + std::to_string(t.sent) +
                                   ",\"failed\":" + std::to_string(t.failed) + ",\"skipped\":" + std::to_string(t.skipped) +
                                   ",\"filtered\":" + std::to_string(t.filtered) + ",\"error\":" + jsonEscape(t.lastError) + "}");
+    }
+
+    // ---- ADS-B ----
+    if (p == "/api/adsb")
+    {
+        AdsbSnapshot s = adsb.snapshot();
+        std::ostringstream o;
+        o << "{\"enabled\":" << (adsb.enabled() ? 1 : 0) << ",\"ok\":" << (s.ok ? 1 : 0) << ",\"error\":" << jsonEscape(s.error)
+          << ",\"station\":" << (adsb.hasStation() ? 1 : 0) << ",\"lat\":" << fmt(adsb.stationLat(), 5) << ",\"lon\":" << fmt(adsb.stationLon(), 5)
+          << ",\"updated\":" << s.updatedMs << ",\"msgs\":" << s.messagesTotal << ",\"mps\":" << fmt(s.messagesPerSec, 1)
+          << ",\"withPos\":" << s.withPos << ",\"maxToday\":" << fmt(s.maxRangeTodayKm, 1) << ",\"ranges\":[";
+        for (int i = 0; i < 36; ++i) o << (i ? "," : "") << fmt(s.maxRangeKm[i], 1);
+        o << "],\"history\":[";
+        for (size_t i = 0; i < s.history.size(); ++i) o << (i ? "," : "") << '[' << s.history[i].first << ',' << s.history[i].second << ']';
+        o << "],\"aircraft\":[";
+        bool f1 = true;
+        for (auto& a : s.aircraft)
+        {
+            if (!f1) o << ',';
+            f1 = false;
+            o << "{\"hex\":" << jsonEscape(a.hex) << ",\"fl\":" << jsonEscape(a.flight) << ",\"sq\":" << jsonEscape(a.squawk)
+              << ",\"alt\":" << (a.altFt == -100000 ? "null" : std::to_string(a.altFt)) << ",\"gnd\":" << (a.ground ? 1 : 0)
+              << ",\"gs\":" << fmt(a.gs, 0) << ",\"trk\":" << fmt(a.track, 0) << ",\"rssi\":" << fmt(a.rssi, 1)
+              << ",\"seen\":" << fmt(a.seen, 1) << ",\"dist\":" << fmt(a.distKm, 1) << ",\"brg\":" << fmt(a.bearing, 0)
+              << ",\"pos\":" << (a.hasPos ? 1 : 0);
+            if (a.hasPos) o << ",\"lat\":" << fmt(a.lat, 5) << ",\"lon\":" << fmt(a.lon, 5);
+            o << '}';
+        }
+        o << "]}";
+        return HttpResponse::json(o.str());
     }
 
     // ---- exports ----

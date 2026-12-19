@@ -135,6 +135,11 @@ struct Config
         std::map<std::string, std::string> over;
     };
     std::vector<ExportSpec> exports;
+    // ADS-B: aircraft.json of an external decoder (readsb, dump1090-fa, tar1090)
+    bool   adsbEnabled = false;
+    std::string adsbSource = "http://127.0.0.1:8080/data/aircraft.json"; // URL, or a file such as /run/readsb/aircraft.json
+    double adsbLat = 0.0, adsbLon = 0.0;   // your position (0, 0 = not set): distance and bearing
+    int    adsbIntervalS = 2;
     std::string exportsDir = "exports"; // where archives kept on disk go
 
     static bool validReceiverName(const std::string& n);

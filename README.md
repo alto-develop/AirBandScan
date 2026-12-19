@@ -377,6 +377,21 @@ The WAV is also what the classifier is checked against (reviewing, "Voice always
   `mp3_auto = 1` must be on, otherwise there is nothing to fall back to.
 * Removal cannot be undone and the policy also applies to the older recordings. `retention_days` and `max_storage_gb` still remove whole recordings.
 
+## ADS-B (aircraft from readsb / dump1090)
+
+AirBandScan does not decode Mode S itself. A decoder runs next to it on its **own RTL-SDR**; AirBandScan reads its `aircraft.json` and shows the **ADS-B** page:
+a table of the aircraft (callsign, hex, altitude, speed, track, distance, bearing, RSSI), a radar view that needs no internet map (north up, range rings, the
+longest distance seen in each 10° of bearing since midnight) and the metrics `airbandscan_adsb_*`.
+
+1. Install a decoder, for example [readsb](https://github.com/wiedehopf/readsb) or dump1090-fa, and give it a dedicated dongle:
+   `readsb --device-type rtlsdr --device 1 --gain auto --write-json /run/readsb --net` (the 1090 MHz antenna and a filter help a lot).
+2. Settings → ADS-B: turn it on and enter the decoder output, either the file `/run/readsb/aircraft.json` or the URL of its web server
+   (`http://127.0.0.1:8080/data/aircraft.json`), and your position in decimal degrees (distance, bearing and the range plot need it).
+3. **Do not let both programs open the same dongle.** Give the ADS-B dongle its own serial (`rtl_eeprom -s 1090`) and set `device_serial` for the receivers of
+   AirBandScan, so that the scanner never takes it.
+
+Keys: `adsb_enabled`, `adsb_source`, `adsb_lat`, `adsb_lon`, `adsb_interval_s` (default 2). Aircraft not heard for 60 s are dropped. Test: `ninja -C build adsb_test && ./build/adsb_test`.
+
 ## Export archives (per list, to disk and Telegram)
 
 `[export NAME]` sections (or Settings → Export, saved at once) collect recordings into ZIP archives on a schedule. Every profile exports what appeared since its

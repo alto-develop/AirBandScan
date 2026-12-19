@@ -160,6 +160,11 @@ std::map<std::string, std::string> Config::toMap() const
     m["telegram_api_url"] = telegramApiUrl;
     m["telegram_proxy"] = telegramProxy;
     m["exports_dir"] = exportsDir;
+    m["adsb_enabled"] = adsbEnabled ? "1" : "0";
+    m["adsb_source"] = adsbSource;
+    m["adsb_lat"] = num(adsbLat, 5);
+    m["adsb_lon"] = num(adsbLon, 5);
+    m["adsb_interval_s"] = std::to_string(adsbIntervalS);
     m["wav_policy"] = wavPolicy;
     m["wav_days"] = std::to_string(wavDays);
     m["retention_days"] = std::to_string(retentionDays);
@@ -326,6 +331,15 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             { err = "telegram_proxy: must start with http://, https://, socks5:// or socks5h://"; return false; }
             c.telegramProxy = v;
         }
+        else if (key == "adsb_enabled") c.adsbEnabled = toBool(v);
+        else if (key == "adsb_source")
+        {
+            if (v.empty() || (v.find("://") != std::string::npos && v.rfind("http://", 0) != 0)) { err = "adsb_source: a file path or an http:// URL"; return false; }
+            c.adsbSource = v;
+        }
+        else if (key == "adsb_lat") { if (!needNum(-90, 90)) return false; c.adsbLat = d; }
+        else if (key == "adsb_lon") { if (!needNum(-180, 180)) return false; c.adsbLon = d; }
+        else if (key == "adsb_interval_s") { if (!needNum(1, 60)) return false; c.adsbIntervalS = (int)d; }
         else if (key == "exports_dir") { if (v.empty()) { err = "exports_dir must not be empty"; return false; } c.exportsDir = v; }
         else if (key == "wav_policy")
         {
@@ -376,7 +390,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "exports_dir", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

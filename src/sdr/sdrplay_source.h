@@ -23,6 +23,7 @@ public:
     void setGain(double db) override;      // <0 => AGC
     void setBiasTee(bool on) override;
     void setFmNotch(bool on) override;
+    void setGainStages(int ifgr, int lnaState) override;
     void setPpm(double ppm) override;
 
     void setDcBlock(bool on) { dcBlock_.store(on); }
@@ -54,6 +55,7 @@ private:
     double ppm_        = 0.0;
     bool   biasTee_    = false;
     bool   fmNotch_    = false;
+    int    ifgr_ = -1, lna_ = -1;
 
     std::atomic<bool> dcBlock_{true};
     float dcOffRe_ = 0.0f, dcOffIm_ = 0.0f;

@@ -24,7 +24,7 @@ public:
     struct Settings
     {
         bool enabled = false;
-        std::string token, chat, filter = "voice", apiUrl = "https://api.telegram.org";
+        std::string token, chat, filter = "voice", apiUrl = "https://api.telegram.org", proxy;
         std::vector<std::string> lists; // empty = any frequency
         double minScore = 0.0, minDurationS = 2.0;
         int perMin = 6;
@@ -67,6 +67,7 @@ private:
     FreqRegistry& reg_;
     mutable std::mutex mtx_;
     std::condition_variable cv_;
+    std::atomic<bool> forceIpv4_{false};
     Settings set_;
     std::deque<RecordingInfo> queue_;
     std::deque<int64_t> sentAt_; // ms of the calls sent in the last minute

@@ -181,6 +181,7 @@ bool Scanner::start(const Config& cfg, std::string& err)
         src_->setAddress(cfg.device == "rtltcp" ? cfg.rtlTcpAddress : cfg.plutoUri);
         src_->setSampleRate(cfg.sampleRate);
         src_->setGain(cfg.gainDb);
+        src_->setGainStages(cfg.sdrplayIfgr, cfg.sdrplayLna);
         src_->setPpm(cfg.ppm);
         src_->setBiasTee(cfg.biasTee);
         std::string planErr;

@@ -21,6 +21,7 @@ struct Config
     int    deviceIndex = 0;
     std::string deviceSerial;      // non-empty: pick the SDR by serial, not index
     double sampleRate = 2.4e6;
+    int sdrplayIfgr = -1, sdrplayLna = -1; // SDRplay gain stages by hand, -1 = from gain_db
     double gainDb = 40.0;          // < 0 = automatic gain
     double ppm = 0.0;
     bool   biasTee = false;
@@ -82,6 +83,7 @@ struct Config
     int         telegramPerMin = 6;    // calls per minute; the rest is counted as skipped
     bool        telegramImage = true;  // spectrogram picture before the audio
     std::string telegramApiUrl = "https://api.telegram.org";
+    std::string telegramProxy;          // http://host:port, socks5h://user:pass@host:port ... empty = direct
 
     // ---- Icecast live stream (global) ----
     bool        icecastEnabled = false;

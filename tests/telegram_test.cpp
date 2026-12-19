@@ -94,6 +94,24 @@ int main()
         std::remove("tgtest.spg");
     }
 
+    {
+        // Nothing listens on port 1: curl (7). The error must say that Telegram is unreachable and never show the token.
+        Config c;
+        std::string e;
+        CHECK(c.fromMap({{"telegram_enabled", "1"}, {"telegram_token", "123:SECRETTOKEN"}, {"telegram_chat", "1"},
+                         {"telegram_api_url", "http://127.0.0.1:1"}}, e));
+        CHECK(!c.fromMap({{"telegram_proxy", "ftp://x"}}, e));
+        CHECK(c.fromMap({{"telegram_proxy", "socks5h://u:p@127.0.0.1:1"}}, e) && c.telegramProxy == "socks5h://u:p@127.0.0.1:1");
+        CHECK(c.fromMap({{"telegram_proxy", ""}}, e));
+        FreqRegistry r2;
+        RecordingStore st;
+        TelegramNotifier n(st, r2);
+        n.configure(c);
+        std::string res = n.sendTest();
+        std::printf("unreachable: %s\n", res.c_str());
+        CHECK(res.find("not reachable") != std::string::npos);
+        CHECK(res.find("SECRETTOKEN") == std::string::npos);
+    }
     std::printf(failures ? "FAILED\n" : "PASS\n");
     return failures ? 1 : 0;
 }

@@ -399,6 +399,8 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <div class="field dev-idx"><span></span><span class="hint">Set this when several SDRs are connected: the index can change after a reboot. Press Detect to list serials.<datalist id="serialList"></datalist></span></div>
           <label class="field dev-hw"><span>Sample rate (S/s)</span><select name="sample_rate" id="fRate"></select></label>
           <label class="field dev-hw"><span>Gain (dB)</span><span class="inline"><input type="number" name="gain_db" step="0.1" min="-1" max="100" style="width:110px"><span class="msg" id="gainHint">-1 = automatic</span></span></label>
+          <label class="field dev-sdrplay"><span>IF gain reduction (dB)</span><span class="inline"><input type="number" name="sdrplay_ifgr" step="1" min="-1" max="59" style="width:110px"><span class="msg">-1 = from Gain · 20 = most gain … 59 = least (IFGR)</span></span></label>
+          <label class="field dev-sdrplay"><span>LNA state</span><span class="inline"><input type="number" name="sdrplay_lna_state" step="1" min="-1" max="9" style="width:110px"><span class="msg">-1 = 0 · 0 = most gain, higher = LNA attenuation (RFGR); the number of states depends on the model and band. Setting either stage switches the AGC off</span></span></label>
           <label class="field dev-hw"><span>Frequency correction (ppm)</span><input type="number" name="ppm" step="0.1"></label>
           <label class="field"><span>Converter (MHz)</span><input type="number" name="converter_mhz" step="0.001" placeholder="0"></label>
           <div class="field"><span></span><span class="hint">For an upconverter: the SDR is tuned to frequency + this value, and everything else (ranges, lists, recordings) uses the real frequency. With a 125 MHz converter, 2–15 MHz is set as <span class="mono">2-15</span> and heard at 127–140 MHz. Leave 0 without a converter.</span></div>
@@ -457,6 +459,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
         <div class="panel"><div class="phead"><h2>Telegram</h2><span class="sub">send calls to a chat: audio and spectrogram</span></div><div class="pbody">
           <label class="field"><span>Send to Telegram</span><span><input type="checkbox" name="telegram_enabled"></span></label>
           <label class="field"><span>Bot token</span><input type="password" name="telegram_token" class="mono" autocomplete="off" placeholder="123456:ABC… from @BotFather"></label>
+          <label class="field"><span>Proxy (optional)</span><input type="text" name="telegram_proxy" class="mono" autocomplete="off" placeholder="socks5h://host:1080 or http://host:3128"></label>
           <label class="field"><span>Chat</span><input type="text" name="telegram_chat" class="mono" placeholder="-1001234567890, @channel or your user id"></label>
           <label class="field"><span>What to send</span><select name="telegram_filter">
             <option value="voice">Voice only</option><option value="voice+review">Voice and doubtful (to review)</option><option value="all">Everything saved, also not voice</option></select></label>
@@ -1045,8 +1048,9 @@ const RATES = {rtlsdr: RTL_RATES, rtltcp: RTL_RATES, airspy: [2500000, 3000000, 
   airspyhf: [192000, 256000, 384000, 456000, 768000, 912000], pluto: [2400000, 3000000, 4000000, 5000000, 6000000, 8000000, 10000000], wav: []};
 const DEF_RATE = {airspyhf: 768000, pluto: 2400000};  // Pluto: higher rates may drop samples over USB / network
 const DEV_NAMES = {rtlsdr: "RTL-SDR", rtltcp: "RTL-SDR (rtl_tcp)", airspy: "Airspy R2 / Mini", airspyhf: "Airspy HF+", sdrplay: "SDRplay", hackrf: "HackRF", pluto: "PlutoSDR", wav: "IQ WAV file (test)"};
-const GAIN_HINT = {airspyhf: "-1 = AGC · 0–48 (48 = no attenuation)", pluto: "-1 = AGC (slow attack) · 0–71", hackrf: "LNA 0–40 dB, 8 dB steps"};
+const GAIN_HINT = {airspyhf: "-1 = AGC · 0–48 (48 = no attenuation)", pluto: "-1 = AGC (slow attack) · 0–71", hackrf: "LNA 0–40 dB, 8 dB steps", sdrplay: "-1 = AGC · IF stage only: 39 and above = most gain (IF reduction 20 dB). Use the two stages below for fine control"};
 function devVisibility() { const dv = $("#fDevice").value; document.querySelectorAll(".dev-hw").forEach(e => e.style.display = dv === "wav" ? "none" : "");
+  document.querySelectorAll(".dev-sdrplay").forEach(e => e.style.display = dv === "sdrplay" ? "" : "none");
   document.querySelectorAll(".dev-pluto").forEach(e => e.style.display = dv === "pluto" ? "" : "none");
   document.querySelectorAll(".dev-rtltcp").forEach(e => e.style.display = dv === "rtltcp" ? "" : "none");
   document.querySelectorAll(".dev-idx").forEach(e => e.style.display = ["pluto", "rtltcp", "wav"].includes(dv) ? "none" : "");
@@ -1055,7 +1059,7 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
-const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
+const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "telegram_proxy", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
 const rxKeys = () => Object.keys(cfgLoaded || {}).filter(k => !GLOBAL_KEYS.has(k)).sort().map(k => `<option value="${k}">${k}${k === "ppm" ? " (frequency correction)" : ""}</option>`).join("");
 $("#rxList").onchange = e => { const s = e.target; if (!s.dataset.addkey || !s.value) return; const ta = s.closest(".rxbox").querySelector("textarea"), k = s.value;
   if (!new RegExp("^\\s*" + k + "\\s*=", "m").test(ta.value)) ta.value = ta.value.replace(/\n*$/, "\n") + k + " = " + (cfgLoaded[k] ?? "") + "\n";

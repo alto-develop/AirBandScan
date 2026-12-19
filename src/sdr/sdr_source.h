@@ -41,6 +41,10 @@ public:
     virtual void setPpm(double ppm) = 0;
     // SDRplay RSP1A built-in FM broadcast notch filter. No-op elsewhere.
     virtual void setFmNotch(bool on) { (void)on; }
+    // SDRplay: set the two gain stages by hand, like IFGR / RFGR in SoapySDR.
+    // ifgr = IF gain reduction in dB (20..59, higher = less gain), lnaState = LNA state
+    // (0 = most gain; the number of states depends on the model and the band). -1 = derive from setGain().
+    virtual void setGainStages(int ifgr, int lnaState) { (void)ifgr; (void)lnaState; }
     virtual void setDcBlock(bool on) { (void)on; }
     // Network/URI address (PlutoSDR: "ip:192.168.2.1"). No-op elsewhere.
     virtual void setAddress(const std::string& addr) { (void)addr; }

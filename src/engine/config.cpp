@@ -106,6 +106,8 @@ std::map<std::string, std::string> Config::toMap() const
     m["device_serial"] = deviceSerial;
     m["sample_rate"] = num(sampleRate, 0);
     m["gain_db"] = num(gainDb, 1);
+    m["sdrplay_ifgr"] = std::to_string(sdrplayIfgr);
+    m["sdrplay_lna_state"] = std::to_string(sdrplayLna);
     m["ppm"] = num(ppm, 1);
     m["bias_tee"] = biasTee ? "1" : "0";
     m["wav_path"] = wavPath;
@@ -156,6 +158,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["telegram_per_min"] = std::to_string(telegramPerMin);
     m["telegram_image"] = telegramImage ? "1" : "0";
     m["telegram_api_url"] = telegramApiUrl;
+    m["telegram_proxy"] = telegramProxy;
     m["retention_days"] = std::to_string(retentionDays);
     m["max_storage_gb"] = num(maxStorageGb, 3);
     m["run_mode"] = runMode;
@@ -201,6 +204,8 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "device_index") { if (!needNum(0, 64)) return false; c.deviceIndex = (int)d; }
         else if (key == "device_serial") c.deviceSerial = v;
         else if (key == "sample_rate") { if (!needNum(2.0e5, 2.0e7)) return false; c.sampleRate = d; }
+        else if (key == "sdrplay_ifgr") { if (!needNum(-1, 59)) return false; c.sdrplayIfgr = (int)d; }
+        else if (key == "sdrplay_lna_state") { if (!needNum(-1, 9)) return false; c.sdrplayLna = (int)d; }
         else if (key == "gain_db") { if (!needNum(-1, 100)) return false; c.gainDb = d; }
         else if (key == "ppm") { if (!needNum(-200, 200)) return false; c.ppm = d; }
         else if (key == "bias_tee") c.biasTee = toBool(v);
@@ -312,6 +317,12 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             if (v.rfind("http://", 0) != 0 && v.rfind("https://", 0) != 0) { err = "telegram_api_url: must start with http:// or https://"; return false; }
             c.telegramApiUrl = v;
         }
+        else if (key == "telegram_proxy")
+        {
+            if (!v.empty() && v.rfind("http://", 0) != 0 && v.rfind("https://", 0) != 0 && v.rfind("socks5://", 0) != 0 && v.rfind("socks5h://", 0) != 0)
+            { err = "telegram_proxy: must start with http://, https://, socks5:// or socks5h://"; return false; }
+            c.telegramProxy = v;
+        }
         else if (key == "retention_days") { if (!needNum(0, 3650)) return false; c.retentionDays = (int)d; }
         else if (key == "max_storage_gb") { if (!needNum(0, 1000000)) return false; c.maxStorageGb = d; }
         else if (key == "run_mode")
@@ -360,7 +371,7 @@ bool Config::isGlobalKey(const std::string& k)
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",
                               "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image",
-                              "telegram_api_url",
+                              "telegram_api_url", "telegram_proxy",
                               "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password",
                               "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"};
     for (const char* s : g)

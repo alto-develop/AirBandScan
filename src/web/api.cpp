@@ -949,7 +949,7 @@ HttpResponse App::route(const HttpRequest& req)
                 c = cfg;
             }
             auto form = req.form();
-            for (const char* secret : {"telegram_token", "icecast_password"})   // the page never sees secrets
+            for (const char* secret : {"telegram_token", "icecast_password", "telegram_proxy"})   // the page never sees secrets
                 if (form[secret] == "********") form.erase(secret);
             if (!c.fromMap(form, err)) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
             {
@@ -979,7 +979,7 @@ HttpResponse App::route(const HttpRequest& req)
         {
             if (!first) o << ',';
             first = false;
-            o << jsonEscape(k) << ':' << jsonEscape((k == "telegram_token" || k == "icecast_password") && !v.empty() ? "********" : v);
+            o << jsonEscape(k) << ':' << jsonEscape((k == "telegram_token" || k == "icecast_password" || (k == "telegram_proxy" && v.find('@') != std::string::npos)) && !v.empty() ? "********" : v);
         }
         o << "},\"devices\":" << deviceTypes() << ",\"mp3\":" << jsonEscape(mp3Backend()) << '}';
         return HttpResponse::json(o.str());

@@ -283,7 +283,8 @@ void SdrplaySource::applyGain()
     if (!params_)
         return;
     sdrplay_api_GainT& g = params_->rxChannelA->tunerParams.gain;
-    if (gainDb_ < 0.0)
+    const bool manual = ifgr_ >= 0 || lna_ >= 0;   // stages set by hand: AGC off
+    if (gainDb_ < 0.0 && !manual)
     {
         params_->rxChannelA->ctrlParams.agc.enable = sdrplay_api_AGC_50HZ;
         params_->rxChannelA->ctrlParams.agc.setPoint_dBfs = -30;
@@ -292,9 +293,14 @@ void SdrplaySource::applyGain()
     {
         params_->rxChannelA->ctrlParams.agc.enable = sdrplay_api_AGC_DISABLE;
         // More gain => lower reduction. gRdB valid range ~20..59.
-        int gr = (int)std::lround(59.0 - gainDb_);
+        // gain_db alone drives only the IF stage (gain_db 39 and above = the least reduction, 20 dB)
+        // and leaves the LNA at state 0 (no reduction). sdrplay_ifgr / sdrplay_lna_state override each stage.
+        int gr = gainDb_ >= 0.0 ? (int)std::lround(59.0 - gainDb_) : 40;
+        if (ifgr_ >= 0) gr = ifgr_;
         g.gRdB = std::clamp(gr, (int)sdrplay_api_NORMAL_MIN_GR, 59);
-        g.LNAstate = 0;
+        g.LNAstate = (unsigned char)(lna_ >= 0 ? lna_ : 0);
+        std::fprintf(stderr, "[sdrplay] gain: IF reduction %d dB, LNA state %d (%s)\n", (int)g.gRdB, (int)g.LNAstate,
+                     manual ? "set by hand" : "from gain_db");
     }
 }
 
@@ -345,6 +351,20 @@ void SdrplaySource::setSampleRate(double hz)
 void SdrplaySource::setGain(double db)
 {
     gainDb_ = db;
+    if (!running_.load() || !params_)
+        return;
+    applyGain();
+    std::lock_guard<std::mutex> lk(g_apiMtx);
+    sdrplay_api_Update(dev_->dev, sdrplay_api_Tuner_A,
+                       sdrplay_api_Update_Tuner_Gr, sdrplay_api_Update_Ext1_None);
+    sdrplay_api_Update(dev_->dev, sdrplay_api_Tuner_A,
+                       sdrplay_api_Update_Ctrl_Agc, sdrplay_api_Update_Ext1_None);
+}
+
+void SdrplaySource::setGainStages(int ifgr, int lnaState)
+{
+    ifgr_ = ifgr;
+    lna_ = lnaState;
     if (!running_.load() || !params_)
         return;
     applyGain();

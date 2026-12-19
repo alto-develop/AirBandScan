@@ -24,6 +24,9 @@ int main()
         CHECK(h.fromMap({{"modulation", "usb"}, {"converter_mhz", "125"}}, e) && h.modulation == "usb" && h.converterHz == 125e6);
         CHECK(h.toMap().at("converter_mhz") == "125");
         CHECK(!h.fromMap({{"modulation", "ssb"}}, e));
+        CHECK(h.fromMap({{"sdrplay_ifgr", "40"}, {"sdrplay_lna_state", "2"}}, e) && h.sdrplayIfgr == 40 && h.sdrplayLna == 2);
+        CHECK(!h.fromMap({{"sdrplay_ifgr", "70"}}, e));
+        CHECK(!h.fromMap({{"sdrplay_lna_state", "12"}}, e));
         CHECK(!h.fromMap({{"vad_engine", "onnx"}}, e));
     }
     CHECK(c.receivers.size() == 2 && c.receiverNames()[1] == "south");

@@ -306,6 +306,16 @@ page uses them for two extra hints: *noise-like spectrum* (digital mode or noise
 (stuck transmitter or spur?). The thresholds are first guesses that have not been tuned on real recordings:
 use the To review queue to confirm or reject, then adjust before letting these features change decisions.
 
+## SDRplay gain (RSP1 and others)
+
+The SDRplay driver is the native SDRplay API, not SoapySDR. An RSP has two gain stages: the IF stage (IF gain reduction, *IFGR*, 20-59 dB, higher = less gain)
+and the LNA (*LNA state*, 0 = most gain, higher = attenuation; the number of states depends on the model and band). SoapySDR calls them IFGR and RFGR.
+
+* `gain_db` alone drives only the IF stage: IFGR = 59 - gain_db, limited to 20..59, LNA state 0. So `gain_db = 40` means IFGR 20 and LNA state 0: **the most sensitive setting**, the one most likely to overload in a strong airband environment. `gain_db = -1` turns the AGC on.
+* `sdrplay_ifgr` (20-59) and `sdrplay_lna_state` (0-9) set a stage by hand, per receiver, for example
+  `device_serial = B0001P0006`, `sdrplay_ifgr = 40`, `sdrplay_lna_state = 2`. Setting either one switches the AGC off. -1 = take it from `gain_db`.
+* The program prints `[sdrplay] gain: IF reduction N dB, LNA state M` on start.
+
 ## HF through an upconverter, USB/LSB
 
 For HF (for example 2-15 MHz) with an upconverter, set **Converter (MHz)** (`converter_mhz`, for a 125 MHz converter `converter_mhz = 125`), per receiver
@@ -352,6 +362,8 @@ tool (install it if missing: `sudo apt install curl`), so no TLS library is need
 `airband.conf` with owner-only permissions, is not shown again in the web page, and never appears on a command line.
 Keep the chat private: recordings of radio traffic may be subject to local rules about publishing them.
 For a self-hosted Bot API server set `telegram_api_url` in `airband.conf`.
+
+If the status shows `curl: (28) Operation timed out` or `(7) Failed to connect`, this machine cannot reach `api.telegram.org`. The program already waits 15 s for the connection and repeats the call over IPv4 (a common fix for broken IPv6). If that does not help, check DNS and the firewall (`curl -4 -v https://api.telegram.org` from the same machine) or set **Proxy** (`telegram_proxy = socks5h://host:1080` or `http://host:3128`; a password inside the proxy URL is masked in the web page and kept only in the config file and in a temporary file with owner-only permissions).
 
 ## Icecast live stream
 

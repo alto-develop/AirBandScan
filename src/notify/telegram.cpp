@@ -51,6 +51,7 @@ TelegramNotifier::Settings TelegramNotifier::Settings::from(const Config& c)
     s.chat = c.telegramChat;
     s.filter = c.telegramFilter;
     s.apiUrl = c.telegramApiUrl;
+    s.proxy = c.telegramProxy;
     while (!s.apiUrl.empty() && s.apiUrl.back() == '/') s.apiUrl.pop_back();
     s.lists = splitNames(c.telegramLists);
     s.minScore = c.telegramMinScore;
@@ -204,24 +205,39 @@ std::string TelegramNotifier::call(const std::string& method, const std::vector<
         std::ofstream f(cfgPath, std::ios::trunc);
         if (!f) return "cannot write a temporary curl config";
         f << "url = " << curlQuote(s.apiUrl + "/bot" + s.token + "/" + method) << "\n";
+        if (!s.proxy.empty()) f << "proxy = " << curlQuote(s.proxy) << "\n";   // may contain a password: config file, never the command line
         for (auto& [k, v] : fields) f << "form-string = " << curlQuote(k + "=" + v) << "\n";
         for (auto& fl : files)
             f << "form = " << curlQuote(fl.field + "=@" + fl.path + ";type=" + fl.mime + ";filename=" + fl.name) << "\n";
     }
     fs::permissions(cfgPath, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
 
-    const std::string cmd = "curl -sS --max-time 60 -K \"" + cfgPath.string() + "\" 2>&1";
-    response.clear();
-    FILE* p = POPEN(cmd.c_str(), "r");
-    if (!p)
+    // A hung connection is common when IPv6 is announced but does not work: after a connect
+    // failure the call is repeated once over IPv4 and, if that works, IPv4 is kept.
+    int rc = 0;
+    for (int attempt = 0; attempt < 2; ++attempt)
     {
-        fs::remove(cfgPath, ec);
-        return "cannot run curl";
+        const bool v4 = forceIpv4_.load();
+        const std::string cmd = std::string("curl -sS --connect-timeout 15 --max-time 60") + (v4 ? " -4" : "") +
+                                " -K \"" + cfgPath.string() + "\" 2>&1";
+        response.clear();
+        FILE* p = POPEN(cmd.c_str(), "r");
+        if (!p)
+        {
+            fs::remove(cfgPath, ec);
+            return "cannot run curl";
+        }
+        char buf[2048];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof(buf), p)) > 0 && response.size() < 65536) response.append(buf, n);
+        rc = PCLOSE(p);
+        const bool netFail = response.find("curl: (28)") != std::string::npos || response.find("curl: (7)") != std::string::npos ||
+                             response.find("curl: (35)") != std::string::npos || response.find("curl: (56)") != std::string::npos;
+        if (netFail && !v4 && s.proxy.empty() && attempt == 0) { forceIpv4_ = true; continue; }
+        if (!netFail && v4 && response.find("\"ok\"") != std::string::npos) break;
+        if (netFail && v4 && attempt == 0 && s.proxy.empty()) { forceIpv4_ = false; }
+        break;
     }
-    char buf[2048];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), p)) > 0 && response.size() < 65536) response.append(buf, n);
-    int rc = PCLOSE(p);
     fs::remove(cfgPath, ec);
 
     {
@@ -239,6 +255,8 @@ std::string TelegramNotifier::call(const std::string& method, const std::vector<
     if (r.size() > 200) r.resize(200);
     while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) r.pop_back();
     if (r.empty()) return "curl exited with code " + std::to_string(rc);
+    if (r.find("curl: (28)") != std::string::npos || r.find("curl: (7)") != std::string::npos || r.find("curl: (6)") != std::string::npos)
+        r += " - api.telegram.org is not reachable from this machine (checked IPv6 and IPv4): check the network/DNS/firewall or set telegram_proxy";
     // The token is part of the URL curl may echo in an error: never show it.
     std::lock_guard<std::mutex> lk(mtx_);
     for (size_t pos; !s.token.empty() && (pos = r.find(s.token)) != std::string::npos;) r.replace(pos, s.token.size(), "<token>");

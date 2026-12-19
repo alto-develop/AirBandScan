@@ -33,6 +33,7 @@ struct RecordingInfo
     double  modDepth = 0.0;
     std::string reason;
     bool    hasMp3 = false;
+    bool    hasWav = true;    // false once wav_policy removed the lossless copy (the MP3 stays)
     bool    hasSpg = false;
     bool    keep = false;     // protected from rotation and bulk delete
     double  vadFrac = -1;                      // share of the call with speech (vad.h); -1 = not measured
@@ -99,6 +100,16 @@ public:
     // Removes unprotected recordings older than retentionDays, then the oldest
     // ones until the total is within maxBytes. 0 disables either limit.
     int  cleanup(int retentionDays, uint64_t maxBytes = 0); // returns number removed
+
+    // wav_policy: removes the WAV of voice recordings that already have an MP3.
+    // mp3Only: all of them; otherwise only those older than wavDays (0 = none).
+    // Recordings marked Keep and everything that is not voice (the doubtful and "other"
+    // ones are what the classifier is checked against) keep their WAV. A waveform
+    // thumbnail (.peaks) is saved first. Returns the freed bytes.
+    uint64_t applyWavPolicy(bool mp3Only, int wavDays, int* removed = nullptr);
+
+    // 220 peak levels (0-255) of 16-bit audio: the waveform thumbnail
+    static std::string peaksOf(const std::vector<int16_t>& pcm);
     uint64_t totalBytes() const;
     uint64_t version() const { return version_; }
     void counts(int& voice, int& other, int& review);

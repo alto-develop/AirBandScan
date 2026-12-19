@@ -354,6 +354,16 @@ void Channel::finish()
         return;
     }
 
+    {
+        // Waveform thumbnail, so the page never needs the WAV (wav_policy may remove it).
+        std::string pk = RecordingStore::peaksOf(pcm);
+        if (std::FILE* f = std::fopen(store_.path(r.id, ".peaks").c_str(), "wb"))
+        {
+            std::fwrite(pk.data(), 1, pk.size(), f);
+            std::fclose(f);
+        }
+    }
+
     // Spectrogram rows for the same time span.
     const double rps = d.chan.outputRate() / kSpgHop / d.ffPerRow;
     size_t r0 = std::min(d.rows.size(), (size_t)(t0 * rps));

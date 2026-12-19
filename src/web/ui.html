@@ -445,6 +445,9 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <label class="field"><span>Save MP3 automatically</span><span class="inline"><input type="checkbox" name="mp3_auto"><span class="msg" id="mp3Backend"></span></span></label>
           <label class="field"><span>MP3 bitrate</span><select name="mp3_bitrate"><option>16</option><option>24</option><option>32</option><option>48</option><option>64</option></select></label>
           <label class="field"><span>Keep non-voice signals</span><span><input type="checkbox" name="keep_other"></span></label>
+          <label class="field"><span>WAV copies</span><select name="wav_policy"><option value="keep">Keep the WAV next to the MP3</option><option value="mp3_only">Voice: keep only the MP3 (saves about 75% of the space)</option></select></label>
+          <label class="field"><span>…or drop WAV after (days)</span><input type="number" name="wav_days" min="0" step="1" placeholder="0 = never"></label>
+          <div class="field"><span></span><span class="hint">Only the WAV of <b>voice</b> recordings that already have an MP3 is removed. “To review” and other recordings keep their WAV (the classifier is checked against it), and so does everything marked Keep. Removal cannot be undone, and it also applies to older recordings. Needs MP3 recording turned on.</span></div>
           <label class="field"><span>Delete after (days)</span><input type="number" name="retention_days" min="0" step="1"></label>
           <label class="field"><span>Size limit (GB)</span><input type="number" name="max_storage_gb" min="0" step="any"></label>
           <div class="field"><span></span><span class="hint">0 = no limit. Over the limit the oldest recordings are deleted. Recordings marked Keep are never deleted automatically.</span></div>
@@ -566,7 +569,7 @@ const player = $("#player");
 let playingId = null;
 function playRec(id, row) {
   if (playingId === id && !player.paused) { player.pause(); return; }
-  if (playingId !== id) { player.src = "/rec/" + id + ".wav"; playingId = id; }
+  if (playingId !== id) { player.src = "/rec/" + id + ".wav"; playingId = id; }   // falls back to the MP3 below
   player.play().catch(e => toast("Cannot play: " + e.message));
 }
 function syncPlayer() {
@@ -581,6 +584,7 @@ function syncPlayer() {
   });
 }
 ["play", "pause", "timeupdate", "ended", "loadedmetadata"].forEach(ev => player.addEventListener(ev, syncPlayer));
+player.addEventListener("error", () => { if (playingId && player.src.endsWith(".wav")) { player.src = "/rec/" + playingId + ".mp3"; player.play().catch(() => {}); } });
 player.addEventListener("ended", () => { if (autoQueue.length) { const n = autoQueue.shift(); playRec(n); } });
 function seek(id, frac) { if (playingId !== id) { playRec(id); player.addEventListener("loadedmetadata", () => { player.currentTime = frac * player.duration; }, {once: true}); }
   else if (player.duration) player.currentTime = frac * player.duration; }
@@ -725,7 +729,7 @@ async function loadVoice(reset) {
       <div class="acts">
         <span class="tag${r.rv ? " ok" : ""}" title="${esc(r.r)}${r.hf >= 0 ? " · energy>2.5 kHz " + r.hf + " · flatness " + r.fl + " · steady " + r.sf : ""}${r.vad >= 0 ? " · speech " + Math.round(r.vad*100) + "% · lead " + (r.vl/1000).toFixed(1) + "s · tail " + (r.vt/1000).toFixed(1) + "s · longest pause " + (r.vp/1000).toFixed(1) + "s" : ""}">${r.m ? "manual" : r.rv ? "by frequency rule · score " + r.s.toFixed(2) : "score " + r.s.toFixed(2)}</span>
         <a class="btn sm" href="/rec/${r.id}.mp3?dl=1" title="Download MP3">${ICON.dl}MP3</a>
-        <a class="btn sm" href="/rec/${r.id}.wav?dl=1" title="Download WAV">${ICON.dl}WAV</a>
+        ${r.w ? `<a class="btn sm" href="/rec/${r.id}.wav?dl=1" title="Download WAV">${ICON.dl}WAV</a>` : ""}
         <button class="btn sm" data-act="keep" title="Protect from rotation and bulk delete">${r.k ? "★ Kept" : "☆ Keep"}</button>
         <button class="btn sm" data-act="notvoice" title="Move to 'not decoded'">Not voice</button>
         <button class="btn sm danger" data-act="del" title="Delete">${ICON.del}</button>

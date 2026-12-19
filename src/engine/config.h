@@ -72,6 +72,8 @@ struct Config
     std::string recordingsDir = "recordings";
     bool   mp3Auto = true;   // encode an MP3 next to each voice WAV
     int    mp3Bitrate = 32;  // kbps (8 kHz mono -> MPEG-2.5)
+    std::string wavPolicy = "keep"; // keep | mp3_only: drop the WAV of voice recordings once the MP3 exists
+    int    wavDays = 0;      // with keep: drop the WAV of voice recordings older than this many days (0 = never)
     // ---- Telegram notifications (global) ----
     bool        telegramEnabled = false;
     std::string telegramToken;

@@ -24,6 +24,8 @@ int main()
         CHECK(h.fromMap({{"modulation", "usb"}, {"converter_mhz", "125"}}, e) && h.modulation == "usb" && h.converterHz == 125e6);
         CHECK(h.toMap().at("converter_mhz") == "125");
         CHECK(!h.fromMap({{"modulation", "ssb"}}, e));
+        CHECK(h.fromMap({{"wav_policy", "mp3_only"}, {"wav_days", "7"}}, e) && h.wavPolicy == "mp3_only" && h.wavDays == 7);
+        CHECK(!h.fromMap({{"wav_policy", "delete"}}, e));
         CHECK(h.fromMap({{"sdrplay_ifgr", "40"}, {"sdrplay_lna_state", "2"}}, e) && h.sdrplayIfgr == 40 && h.sdrplayLna == 2);
         CHECK(!h.fromMap({{"sdrplay_ifgr", "70"}}, e));
         CHECK(!h.fromMap({{"sdrplay_lna_state", "12"}}, e));

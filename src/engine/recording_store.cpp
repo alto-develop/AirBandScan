@@ -168,6 +168,7 @@ void RecordingStore::load()
         fs::path base = it->path().parent_path() / r.id;
         r.hasMp3 = fs::exists(base.string() + ".mp3");
         r.hasSpg = fs::exists(base.string() + ".spg");
+        r.hasWav = fs::exists(base.string() + ".wav");
         r.bytes = sizeOnDisk(r.id);
         items_.push_back(std::move(r));
     }
@@ -260,7 +261,7 @@ bool RecordingStore::removeLocked(const std::string& id)
     if (it == items_.end()) return false;
     fs::path dir = fs::path(root_) / dayDir(id);
     std::error_code ec;
-    for (const char* ext : {".wav", ".mp3", ".spg", ".meta"})
+    for (const char* ext : {".wav", ".mp3", ".spg", ".peaks", ".meta"})
         fs::remove(dir / (id + ext), ec);
     if (fs::is_empty(dir, ec)) fs::remove(dir, ec);
     items_.erase(it);
@@ -293,6 +294,58 @@ bool RecordingStore::setVoice(const std::string& id, bool voice)
     return false;
 }
 
+std::string RecordingStore::peaksOf(const std::vector<int16_t>& pcm)
+{
+    const size_t n = 220;
+    std::string peaks(n, '\0');
+    for (size_t i = 0; i < n && !pcm.empty(); i++)
+    {
+        size_t a = i * pcm.size() / n, b = (i + 1) * pcm.size() / n;
+        int m = 0;
+        for (size_t k = a; k < b; k++) m = std::max(m, std::abs((int)pcm[k]));
+        peaks[i] = (char)std::min(255, (m * 255 + 16383) / 32767);
+    }
+    return peaks;
+}
+
+uint64_t RecordingStore::applyWavPolicy(bool mp3Only, int wavDays, int* removed)
+{
+    if (removed) *removed = 0;
+    if (!mp3Only && wavDays <= 0) return 0;
+    const int64_t cutoff = nowMs() - (int64_t)wavDays * 86400000LL;
+    uint64_t freed = 0;
+    int n = 0;
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& r : items_)
+    {
+        if (!r.voice || !r.hasMp3 || !r.hasWav || r.keep) continue;
+        if (!mp3Only && r.startMs >= cutoff) continue;
+        fs::path dir = fs::path(root_) / dayDir(r.id);
+        std::error_code ec;
+        // never remove the WAV unless the MP3 is really there
+        if (fs::file_size(dir / (r.id + ".mp3"), ec) == 0 || ec) continue;
+        const fs::path wav = dir / (r.id + ".wav"), pk = dir / (r.id + ".peaks");
+        if (!fs::exists(pk, ec))
+        {
+            std::vector<int16_t> pcm;
+            int rate = 0;
+            if (readWav16(wav.string(), pcm, rate))
+                if (std::ofstream f(pk, std::ios::binary | std::ios::trunc); f) { std::string p = peaksOf(pcm); f.write(p.data(), (std::streamsize)p.size()); }
+        }
+        const uint64_t sz = (uint64_t)fs::file_size(wav, ec);
+        if (fs::remove(wav, ec))
+        {
+            freed += sz;
+            ++n;
+            r.hasWav = false;
+            r.bytes = sizeOnDisk(r.id);
+        }
+    }
+    if (n) ++version_;
+    if (removed) *removed = n;
+    return freed;
+}
+
 bool RecordingStore::ensureMp3(const std::string& id, int kbps, std::string& err)
 {
     std::string wav = path(id, ".wav"), mp3 = path(id, ".mp3");
@@ -314,7 +367,7 @@ uint64_t RecordingStore::sizeOnDisk(const std::string& id) const
 {
     uint64_t total = 0;
     fs::path dir = fs::path(root_) / dayDir(id);
-    for (const char* ext : {".wav", ".mp3", ".spg", ".meta"})
+    for (const char* ext : {".wav", ".mp3", ".spg", ".peaks", ".meta"})
     {
         std::error_code ec;
         auto n = fs::file_size(dir / (id + ext), ec);

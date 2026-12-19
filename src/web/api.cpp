@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -37,7 +39,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"v\":" << (r.voice ? 1 : 0) << ",\"m\":" << (r.manual ? 1 : 0) << ",\"s\":" << fmt(r.score, 2)
       << ",\"vf\":" << fmt(r.voicedFrac, 2) << ",\"ls\":" << fmt(r.levelSpreadDb, 1)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
-      << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
+      << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"w\":" << (r.hasWav ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
       << ",\"hf\":" << fmt(r.hfRatio, 2) << ",\"fl\":" << fmt(r.flatness, 2) << ",\"sf\":" << fmt(r.steadyFrac, 2)
       << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs
       << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
@@ -399,18 +401,17 @@ HttpResponse App::route(const HttpRequest& req)
         if (ext == ".peaks")
         {
             // Waveform thumbnail: 220 peak levels (0-255), so the page never fetches whole WAVs
-            std::string path = store.path(id, ".wav");
-            std::vector<int16_t> pcm;
-            int rate = 0;
-            if (path.empty() || !readWav16(path, pcm, rate)) return HttpResponse::text(404, "not found");
-            const size_t n = 220;
-            std::string peaks(n, '\0');
-            for (size_t i = 0; i < n && !pcm.empty(); i++)
+            std::string peaks;
+            const std::string pk = store.path(id, ".peaks");
+            if (!pk.empty())
+                if (std::ifstream f(pk, std::ios::binary); f) peaks.assign(std::istreambuf_iterator<char>(f), {});
+            if (peaks.size() != 220)
             {
-                size_t a = i * pcm.size() / n, b = (i + 1) * pcm.size() / n;
-                int m = 0;
-                for (size_t k = a; k < b; k++) m = std::max(m, std::abs((int)pcm[k]));
-                peaks[i] = (char)std::min(255, (m * 255 + 16383) / 32767);
+                std::string path = store.path(id, ".wav");
+                std::vector<int16_t> pcm;
+                int rate = 0;
+                if (path.empty() || !readWav16(path, pcm, rate)) return HttpResponse::text(404, "not found");
+                peaks = RecordingStore::peaksOf(pcm);
             }
             HttpResponse r;
             r.contentType = "application/octet-stream";

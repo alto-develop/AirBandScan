@@ -147,7 +147,17 @@ int main(int argc, char** argv)
                 days = app.cfg.retentionDays;
                 gb = app.cfg.maxStorageGb;
             }
+            std::string wavPolicy;
+            int wavDays;
+            {
+                std::lock_guard<std::mutex> lk(app.cfgMtx);
+                wavPolicy = app.cfg.wavPolicy;
+                wavDays = app.cfg.wavDays;
+            }
             app.store.cleanup(days, gbToBytes(gb));
+            int n = 0;
+            uint64_t freed = app.store.applyWavPolicy(wavPolicy == "mp3_only", wavDays, &n);
+            if (n) logWrite("[store] wav_policy: removed %d WAV files of voice recordings (the MP3 stays), %.1f MB freed", n, freed / 1048576.0);
         }
     }
 

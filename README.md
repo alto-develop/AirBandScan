@@ -365,6 +365,18 @@ For a self-hosted Bot API server set `telegram_api_url` in `airband.conf`.
 
 If the status shows `curl: (28) Operation timed out` or `(7) Failed to connect`, this machine cannot reach `api.telegram.org`. The program already waits 15 s for the connection and repeats the call over IPv4 (a common fix for broken IPv6). If that does not help, check DNS and the firewall (`curl -4 -v https://api.telegram.org` from the same machine) or set **Proxy** (`telegram_proxy = socks5h://host:1080` or `http://host:3128`; a password inside the proxy URL is masked in the web page and kept only in the config file and in a temporary file with owner-only permissions).
 
+## Disk space: WAV and MP3
+
+Every recording is a WAV (8 kHz, 16 bit, about 58 MB per hour of transmission), and voice recordings also get an MP3 (32 kbit/s, a quarter of that size).
+The WAV is also what the classifier is checked against (reviewing, "Voice always", "Not voice"), so it is not removed by default.
+
+* `wav_policy = mp3_only` (Settings → Storage): after the MP3 is written, the WAV of **voice** recordings is removed within a minute. That saves about 75% of
+  the space of the voice recordings. The player then plays the MP3, the waveform thumbnail (`.peaks`, 220 bytes) is kept, and the WAV download button disappears.
+* `wav_days = N` with `wav_policy = keep`: the WAV of voice recordings is removed when it is older than N days, the MP3 stays.
+* Never touched: recordings in *To review* (doubtful) and "other", recordings marked **Keep**, and any voice recording without an MP3.
+  `mp3_auto = 1` must be on, otherwise there is nothing to fall back to.
+* Removal cannot be undone and the policy also applies to the older recordings. `retention_days` and `max_storage_gb` still remove whole recordings.
+
 ## Icecast live stream
 
 Settings → Icecast streams the audio of calls as they are received to an Icecast (or Shoutcast-compatible

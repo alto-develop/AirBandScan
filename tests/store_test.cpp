@@ -137,6 +137,44 @@ int main()
         CHECK(again.get(d2, g) && !g.doubtful);
     }
 
+    {
+        // wav_policy: only the WAV of voice recordings that have an MP3 goes; Keep, doubtful and other stay.
+        fs::path wd = fs::temp_directory_path() / "airbandscan-wavpolicy";
+        fs::remove_all(wd);
+        RecordingStore ws;
+        ws.setRoot(wd.string());
+        auto withMp3 = [&](double age, int kind) {
+            std::string id = addKind(ws, age, 121.5e6 + age * 1000, kind, 0.9);
+            std::ofstream(ws.path(id, ".mp3"), std::ios::binary) << std::string(40, 'm');
+            RecordingInfo g;
+            ws.get(id, g);
+            g.hasMp3 = true;
+            ws.add(g);
+            return id;
+        };
+        std::string vNew = withMp3(0.1, 1), vOld = withMp3(10, 1), dbt = withMp3(10, 2), vKeep = withMp3(10, 1);
+        std::string vNoMp3 = addKind(ws, 10, 130e6, 1, 0.9);
+        ws.setKeep(vKeep, true);
+        int n = 0;
+        CHECK(ws.applyWavPolicy(false, 0, &n) == 0 && n == 0);                  // policy off
+        uint64_t freed = ws.applyWavPolicy(false, 5, &n);                       // older than 5 days
+        CHECK(n == 1 && freed == 100);
+        CHECK(!fs::exists(ws.path(vOld, ".wav")) && fs::exists(ws.path(vOld, ".mp3")));
+        CHECK(fs::exists(ws.path(vNew, ".wav")) && fs::exists(ws.path(dbt, ".wav")) && fs::exists(ws.path(vKeep, ".wav")));
+        CHECK(fs::exists(ws.path(vNoMp3, ".wav")));                             // no MP3: never removed
+        RecordingInfo g;
+        CHECK(ws.get(vOld, g) && !g.hasWav && g.hasMp3);
+        freed = ws.applyWavPolicy(true, 0, &n);                                 // mp3_only
+        CHECK(n == 1 && !fs::exists(ws.path(vNew, ".wav")));
+        CHECK(fs::exists(ws.path(dbt, ".wav")) && fs::exists(ws.path(vKeep, ".wav")) && fs::exists(ws.path(vNoMp3, ".wav")));
+        RecordingStore again;                                                   // survives a restart
+        again.setRoot(wd.string());
+        again.load();
+        CHECK(again.get(vNew, g) && !g.hasWav && g.hasMp3);
+        CHECK(RecordingStore::peaksOf({}).size() == 220);
+        fs::remove_all(wd);
+    }
+
     fs::remove_all(dir);
     std::printf(failures ? "FAILED\n" : "PASS\n");
     return failures ? 1 : 0;

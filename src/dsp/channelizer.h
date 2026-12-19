@@ -324,3 +324,68 @@ private:
     double step_ = 0.5, phase_ = 0.0;
     float prev_ = 0.f;
 };
+
+// SSB (USB / LSB) demodulator: channel IQ centred 1.5 kHz inside the sideband
+// (dial frequency +1.5 kHz for USB, -1.5 kHz for LSB) -> 8 kHz audio.
+// Shifting back by 1.5 kHz and taking the real part gives the audio; a slow AGC
+// keeps the level in the range the classifier expects from AM. "carrier" is a
+// peak-hold envelope of the channel, so the squelch and the classifier see
+// the transmission as one block instead of single syllables.
+class SsbDemod
+{
+public:
+    static constexpr double kAudioRate = 8000.0;
+    static constexpr double kShiftHz = 1500.0;
+
+    SsbDemod(double inRate, bool upper) : inRate_(inRate)
+    {
+        const double w = 2.0 * M_PI * kShiftHz / inRate * (upper ? 1.0 : -1.0);
+        rot_ = std::complex<double>(std::cos(w), std::sin(w));
+        hp1_ = Biquad::highpass(inRate, 300.0);
+        hp2_ = Biquad::highpass(inRate, 300.0);
+        lp1_ = Biquad::lowpass(inRate, 2800.0);
+        lp2_ = Biquad::lowpass(inRate, 2800.0);
+        envAtt_ = (float)(1.0 - std::exp(-1.0 / (0.005 * inRate)));
+        envRel_ = (float)(1.0 - std::exp(-1.0 / (0.400 * inRate)));
+        agcAtt_ = (float)(1.0 - std::exp(-1.0 / (0.005 * inRate)));
+        agcRel_ = (float)(1.0 - std::exp(-1.0 / (2.000 * inRate)));
+        step_ = kAudioRate / inRate;
+    }
+
+    void process(const std::vector<cf>& in, std::vector<float>& audio, std::vector<float>& carrier)
+    {
+        for (const cf& s : in)
+        {
+            const float env = std::abs(s);
+            env_ += (env - env_) * (env > env_ ? envAtt_ : envRel_);
+            std::complex<double> m = std::complex<double>(s.real(), s.imag()) * osc_;
+            osc_ *= rot_;
+            if ((++n_ & 1023) == 0) osc_ /= std::abs(osc_);
+            float a = lp2_.run(lp1_.run(hp2_.run(hp1_.run((float)m.real()))));
+            const float mag = std::fabs(a);
+            agc_ += (mag - agc_) * (mag > agc_ ? agcAtt_ : agcRel_);
+            float norm = 0.35f * a / std::max(agc_, 1e-7f);
+            norm = std::clamp(norm, -1.5f, 1.5f);
+
+            phase_ += step_;
+            if (phase_ >= 1.0)
+            {
+                phase_ -= 1.0;
+                double frac = std::clamp(1.0 - phase_ / step_, 0.0, 1.0);
+                audio.push_back((float)(prev_ + (norm - prev_) * frac));
+                carrier.push_back(env_);
+            }
+            prev_ = norm;
+        }
+    }
+
+private:
+    double inRate_;
+    std::complex<double> osc_{1.0, 0.0}, rot_{1.0, 0.0};
+    uint64_t n_ = 0;
+    float env_ = 0.f, envAtt_ = 0.1f, envRel_ = 0.001f;
+    float agc_ = 0.f, agcAtt_ = 0.1f, agcRel_ = 0.001f;
+    Biquad hp1_, hp2_, lp1_, lp2_;
+    double step_ = 0.5, phase_ = 0.0;
+    float prev_ = 0.f;
+};

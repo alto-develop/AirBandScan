@@ -190,6 +190,15 @@ if(WIN32)
     target_link_libraries(hop_test PRIVATE ws2_32)
 endif()
 
+# HF through an upconverter, USB speech: ninja -C build ssb_test && ./build/ssb_test
+add_executable(ssb_test EXCLUDE_FROM_ALL
+    tests/ssb_test.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
+    src/engine/classifier.cpp src/engine/vad.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
+    src/sdr/rtl_sdr_source.cpp src/sdr/rtl_tcp_source.cpp src/sdr/wav_file_source.cpp src/dsp/jfft.cpp src/util/log.cpp)
+target_include_directories(ssb_test PRIVATE src tests ${RTLSDR_INCLUDE_DIRS})
+target_compile_definitions(ssb_test PRIVATE AIRBANDSCAN_SIM _USE_MATH_DEFINES)
+target_link_libraries(ssb_test PRIVATE ${RTLSDR_LIBRARIES} Threads::Threads ${CMAKE_DL_LIBS})
+
 # Rotation, Keep flag and serial selection: ninja -C build store_test && ./build/store_test
 add_executable(store_test EXCLUDE_FROM_ALL
     tests/store_test.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp src/util/log.cpp)

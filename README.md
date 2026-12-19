@@ -306,6 +306,22 @@ page uses them for two extra hints: *noise-like spectrum* (digital mode or noise
 (stuck transmitter or spur?). The thresholds are first guesses that have not been tuned on real recordings:
 use the To review queue to confirm or reject, then adjust before letting these features change decisions.
 
+## HF through an upconverter, USB/LSB
+
+For HF (for example 2-15 MHz) with an upconverter, set **Converter (MHz)** (`converter_mhz`, for a 125 MHz converter `converter_mhz = 125`), per receiver
+in the Receivers panel or globally. The SDR is then tuned to *frequency + converter* while ranges, lists, the spectrum page and the recordings keep
+the **real** frequencies: `ranges = 2-15` is heard at 127-140 MHz. It is meant for a converter with the oscillator above the signal (no spectrum inversion).
+The same works with an RSP1 (or any other SDR) and an RTL-SDR.
+
+`modulation = usb` or `lsb` (global, per receiver or per list entry: column `modulation`) selects the SSB demodulator (300-2800 Hz audio, slow AGC).
+The frequency of an SSB entry is the **dial** (suppressed carrier) frequency, for example `5.505,Volmet,usb`.
+
+* Use **lists** for SSB (`scan_mode = lists`): the dial is exact there, so the audio has the right pitch and is classified as voice.
+* **Search mode** for SSB only sees the sideband at the scanner's frequency resolution (about 2 kHz per bin at 2.4 Msps), so the dial is an estimate
+  (about 1-2 kHz off), the audio is shifted and often lands in *To review*. Use it to find activity, then put the dial frequency into a list.
+* One RTL-SDR sees about 2 MHz at a time, an RSP1/RSP1A up to 8-10 MHz, so wide HF ranges are hopped: give it the bands you care about rather than all of 2-15 MHz.
+* Test: `ninja -C build ssb_test && ./build/ssb_test` (synthetic USB speech through a 125 MHz converter).
+
 ## Speech activity (VAD)
 
 Every call is also measured by a small built-in voice-activity detector (no extra software, nothing to install): the share of

@@ -22,7 +22,7 @@ struct FreqEntry
 {
     double freqHz = 0.0;
     std::string label;
-    std::string modulation;   // "", "am", "nfm" (reserved for the channel mode)
+    std::string modulation;   // "", "am", "nfm", "usb", "lsb"; the frequency of an SSB entry is the dial (suppressed carrier)
     int bandwidthHz = 0;      // 0 = scanner default
     std::string rule = "auto";
     std::string list;         // file name without ".csv"

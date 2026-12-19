@@ -149,9 +149,9 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
         e.label = at(f, 1);
         e.modulation = lower(trim(at(f, 2)));
         if (e.modulation == "fm") e.modulation = "nfm";
-        if (e.modulation != "" && e.modulation != "am" && e.modulation != "nfm")
+        if (e.modulation != "" && e.modulation != "am" && e.modulation != "nfm" && e.modulation != "usb" && e.modulation != "lsb")
         {
-            err = "line " + std::to_string(no) + ": modulation must be am or nfm";
+            err = "line " + std::to_string(no) + ": modulation must be am, nfm, usb or lsb";
             return false;
         }
         if (!trim(at(f, 3)).empty())

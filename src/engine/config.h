@@ -41,7 +41,8 @@ struct Config
     };
     double channelStepHz = 25000.0 / 3.0; // snap to the 8.33 kHz airband raster
     double channelBwHz   = 8000.0;        // channel filter (total width)
-    std::string modulation = "am";        // am | nfm (narrow-band FM)
+    std::string modulation = "am";        // am | nfm (narrow-band FM) | usb | lsb
+    double converterHz = 0.0;             // upconverter / downconverter LO: the SDR is tuned to frequency + this
     double startLevelDb  = 6.0;           // open a transmission (dB above noise)
     double stopLevelDb   = 3.0;           // keep it alive while above this
     int    dwellMs       = 500;           // time on each range when idle

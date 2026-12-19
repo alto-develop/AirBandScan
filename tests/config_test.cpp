@@ -18,6 +18,14 @@ int main()
     Config c;
     std::string err;
     CHECK(c.load(path, err));
+    {
+        Config h;
+        std::string e;
+        CHECK(h.fromMap({{"modulation", "usb"}, {"converter_mhz", "125"}}, e) && h.modulation == "usb" && h.converterHz == 125e6);
+        CHECK(h.toMap().at("converter_mhz") == "125");
+        CHECK(!h.fromMap({{"modulation", "ssb"}}, e));
+        CHECK(!h.fromMap({{"vad_engine", "onnx"}}, e));
+    }
     CHECK(c.receivers.size() == 2 && c.receiverNames()[1] == "south");
     Config n, s;
     CHECK(c.forReceiver("north", n, err) && n.deviceSerial == "0001" && n.scanMode == "lists" && n.receiverName == "north");

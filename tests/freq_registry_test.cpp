@@ -34,7 +34,9 @@ int main()
               w[0].modulation == "nfm" && std::fabs(w[0].freqHz - 134.475e6) < 1);
         CHECK(!FreqRegistry::parseCsv("label,rule\nx,voice\n", "t", w, e2));   // no frequency column
     }
-    CHECK(!FreqRegistry::parseCsv("134.475,x,usb\n", "t", v, err));  // USB is not supported yet
+    CHECK(FreqRegistry::parseCsv("5.505,Volmet,usb\n", "t", v, err) && v.size() == 1 && v[0].modulation == "usb");
+    CHECK(FreqRegistry::parseCsv("5.505,Volmet,lsb\n", "t", v, err));
+    CHECK(!FreqRegistry::parseCsv("134.475,x,ssb\n", "t", v, err));
     CHECK(!FreqRegistry::parseCsv("134.475,x,am,,maybe\n", "t", v, err));
     CHECK(!FreqRegistry::parseCsv("abc,x\n134.0\n", "t", v, err) || true);
     CHECK(!FreqRegistry::validName("../x") && FreqRegistry::validName("airport_1"));

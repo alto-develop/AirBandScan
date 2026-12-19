@@ -29,11 +29,13 @@ struct Channel::Dsp
 {
     // NFM keeps the channel rate above the channel width so the full
     // deviation reaches the discriminator; AM only needs ~16 kHz.
-    Dsp(double fs, double offset, double bw, bool nfm)
-        : chan(fs, offset, bw, nfm ? std::max(16000.0, bw * 1.25) : 16000.0),
+    // offset: channel centre - SDR centre. For SSB the centre is 1.5 kHz inside the sideband.
+    Dsp(double fs, double offset, double bw, const std::string& mod)
+        : chan(fs, offset, bw, mod == "nfm" ? std::max(16000.0, bw * 1.25) : 16000.0),
           am(chan.outputRate()),
           fm(chan.outputRate(), std::clamp(bw * 0.2, 1500.0, 5000.0)),
-          isFm(nfm)
+          ssb(chan.outputRate(), mod != "lsb"),
+          isFm(mod == "nfm"), isSsb(mod == "usb" || mod == "lsb")
     {
         int n = kSpgFft;
         fft.init(n);
@@ -47,7 +49,8 @@ struct Channel::Dsp
     Channelizer chan;
     AmDemod am;
     FmDemod fm;
-    bool isFm = false;
+    SsbDemod ssb;
+    bool isFm = false, isSsb = false;
     std::vector<cf> iq;          // scratch
     std::vector<float> audio;    // 8 kHz, modulation-normalised
     std::vector<float> carrier;  // carrier amplitude per audio sample
@@ -70,16 +73,23 @@ Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
     // A list entry can set modulation, bandwidth and a label for its channel;
     // empty fields fall back to the global settings.
     double bw = cfg.channelBwHz;
-    bool nfm = cfg.modulation == "nfm";
+    std::string mod = cfg.modulation;
     FreqEntry fe;
+    bool entryBw = false;
     if (reg_ && reg_->find(freqHz, fe))
     {
-        if (fe.modulation == "nfm") nfm = true;
-        else if (fe.modulation == "am") nfm = false;
-        if (fe.bandwidthHz > 0) bw = fe.bandwidthHz;
+        if (!fe.modulation.empty()) mod = fe.modulation;
+        if (fe.bandwidthHz > 0) { bw = fe.bandwidthHz; entryBw = true; }
         label_ = fe.label;
     }
-    dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz, bw, nfm);
+    double shift = 0.0;
+    if (mod == "usb" || mod == "lsb")
+    {
+        // freqHz is the dial frequency; the passband sits above (USB) or below (LSB) it.
+        shift = mod == "usb" ? SsbDemod::kShiftHz : -SsbDemod::kShiftHz;
+        if (!entryBw) bw = std::min(bw, 3200.0);
+    }
+    dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz + shift, bw, mod);
     nextSample_ = firstSample;
     thread_ = std::thread([this] { worker(); });
 }
@@ -170,6 +180,8 @@ void Channel::process(const IqBlock& b)
     size_t a0 = d.audio.size();
     if (d.isFm)
         d.fm.process(d.iq, d.audio, d.carrier);
+    else if (d.isSsb)
+        d.ssb.process(d.iq, d.audio, d.carrier);
     else
         d.am.process(d.iq, d.audio, d.carrier);
     spectrogramFeed(d.iq);

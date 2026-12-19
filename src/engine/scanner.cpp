@@ -195,7 +195,7 @@ bool Scanner::start(const Config& cfg, std::string& err)
             status_.error = err;
             return false;
         }
-        src_->setCenterFreq(wins.empty() ? 120e6 : wins.front().center);
+        src_->setCenterFreq((wins.empty() ? 120e6 : wins.front().center) + cfg.converterHz);
     }
 
     {
@@ -348,7 +348,7 @@ void Scanner::tune(int w)
 {
     cur_ = w;
     centerHz_ = windows_[w].center;
-    src_->setCenterFreq(centerHz_);
+    src_->setCenterFreq(centerHz_ + cfg_.converterHz);
     {
         // Samples already queued belong to the old frequency.
         std::lock_guard<std::mutex> lk(qMtx_);
@@ -649,7 +649,9 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         }
         double idx = sw > 0 ? sf / sw : p;
         double f = centerHz_ + (idx - N_ / 2) * binHz_;
-        if (cfg_.channelStepHz > 0) f = std::round(f / cfg_.channelStepHz) * cfg_.channelStepHz;
+        // SSB is not on the airband raster: snap to 100 Hz (the dial is worked out below).
+        const double snap = (cfg_.modulation == "usb" || cfg_.modulation == "lsb") ? 100.0 : cfg_.channelStepHz;
+        if (snap > 0) f = std::round(f / snap) * snap;
         if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f)) continue;
         {
             FreqEntry fe;
@@ -662,6 +664,14 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
             }
             else if (cfg_.scanMode == "new" && hit)
                 continue;
+            // SSB: the peak is the middle of the sideband, a channel is named by its dial frequency.
+            std::string mod = cfg_.modulation;
+            if (hit && !fe.modulation.empty()) mod = fe.modulation;
+            if (mod == "usb" || mod == "lsb")
+            {
+                if (hit) f = fe.freqHz;
+                else f = std::round((f - (mod == "usb" ? 1500.0 : -1500.0)) / 100.0) * 100.0;
+            }
         }
 
         bool dup = false;

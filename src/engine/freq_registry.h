@@ -62,12 +62,17 @@ public:
     };
     std::vector<ListInfo> lists() const;
     bool exportCsv(const std::string& name, std::string& csv) const;
-    bool importCsv(const std::string& name, const std::string& csv, std::string& err);
+    // channelNames: the frequency column holds 8.33 kHz channel names (120.705) and is converted to the real frequency.
+    bool importCsv(const std::string& name, const std::string& csv, std::string& err, bool channelNames = false);
     bool removeList(const std::string& name, std::string& err);
 
     static bool validName(const std::string& name);
     static bool parseCsv(const std::string& text, const std::string& list,
-                         std::vector<FreqEntry>& out, std::string& err);
+                         std::vector<FreqEntry>& out, std::string& err, bool channelNames = false);
+    // 8.33 kHz channel name (MHz, e.g. 120.705 or 120.710) -> real frequency in Hz (120.700 / 120.708333 MHz).
+    // Names end in .x00 .x05 .x10 .x15 .x25 .x30 ... (the last two kHz digits within a 25 kHz block: 0 and 5 -> block start,
+    // 10 -> +8.333 kHz, 15 -> +16.667 kHz). Returns false for a name that is not a channel name.
+    static bool channelNameToHz(double mhz, double& hz);
     static std::string toCsv(const std::vector<FreqEntry>& v);
 
 private:

@@ -89,8 +89,22 @@ bool FreqRegistry::validName(const std::string& n)
     return true;
 }
 
+bool FreqRegistry::channelNameToHz(double mhz, double& hz)
+{
+    const long k = std::lround(mhz * 1000.0);            // kHz
+    if (std::fabs(mhz * 1000.0 - k) > 0.01) return false;
+    const long base = (k / 25) * 25, r = k - base;
+    switch (r)
+    {
+        case 0: case 5: hz = base * 1000.0; return true;
+        case 10: hz = base * 1000.0 + 25000.0 / 3.0; return true;
+        case 15: hz = base * 1000.0 + 50000.0 / 3.0; return true;
+        default: return false;
+    }
+}
+
 bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
-                            std::vector<FreqEntry>& out, std::string& err)
+                            std::vector<FreqEntry>& out, std::string& err, bool channelNames)
 {
     out.clear();
     std::istringstream in(text);
@@ -100,6 +114,7 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
     // (names in any order) overrides the default order.
     int col[5] = {0, 1, 2, 3, 4};
     bool firstRow = true;
+    bool chanCol = channelNames;   // the frequency column holds 8.33 kHz channel names
     auto at = [&](const std::vector<std::string>& f, int k) -> std::string
     { return col[k] >= 0 && col[k] < (int)f.size() ? f[col[k]] : std::string(); };
     while (std::getline(in, line))
@@ -120,6 +135,7 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
             {
                 std::string n = lower(trim(f[i]));
                 if (n == "freq" || n == "freq_mhz" || n == "frequency" || n == "mhz") nc[0] = i;
+                else if (n == "channel" || n == "channel_mhz" || n == "ch" || n == "channel_name") { nc[0] = i; chanCol = true; }
                 else if (n == "label" || n == "name" || n == "description") nc[1] = i;
                 else if (n == "modulation" || n == "mod") nc[2] = i;
                 else if (n == "bandwidth_hz" || n == "bandwidth" || n == "bw") nc[3] = i;
@@ -141,12 +157,29 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
         FreqEntry e;
         e.list = list;
         e.freqHz = v >= 1e6 ? v : v * 1e6;       // MHz, or Hz when large
+        if (chanCol)
+        {
+            double hz = 0;
+            if (!channelNameToHz(e.freqHz / 1e6, hz))
+            {
+                err = "line " + std::to_string(no) + ": '" + at(f, 0) + "' is not an 8.33 kHz channel name (it ends in .x00 .x05 .x10 .x15 .x25 ...)";
+                return false;
+            }
+            e.freqHz = hz;
+        }
         if (e.freqHz < 1e4 || e.freqHz > 7e9)
         {
             err = "line " + std::to_string(no) + ": frequency out of range";
             return false;
         }
-        e.label = at(f, 1);
+        if (chanCol && trim(at(f, 1)).empty())
+        {
+            char nb[32];
+            std::snprintf(nb, sizeof nb, "ch %.3f", v >= 1e6 ? v / 1e6 : v);
+            e.label = nb;                       // keep the channel name the list was made from
+        }
+        if (e.label.empty()) e.label = at(f, 1);
+        else if (!trim(at(f, 1)).empty()) e.label = at(f, 1);
         e.modulation = lower(trim(at(f, 2)));
         if (e.modulation == "fm") e.modulation = "nfm";
         if (e.modulation != "" && e.modulation != "am" && e.modulation != "nfm" && e.modulation != "usb" && e.modulation != "lsb")
@@ -407,11 +440,11 @@ bool FreqRegistry::exportCsv(const std::string& name, std::string& csv) const
     return true;
 }
 
-bool FreqRegistry::importCsv(const std::string& name, const std::string& csv, std::string& err)
+bool FreqRegistry::importCsv(const std::string& name, const std::string& csv, std::string& err, bool channelNames)
 {
     if (!validName(name)) { err = "list name: letters, digits, _ and - (up to 40)"; return false; }
     std::vector<FreqEntry> v;
-    if (!parseCsv(csv, name, v, err)) return false;
+    if (!parseCsv(csv, name, v, err, channelNames)) return false;
     std::sort(v.begin(), v.end(), sortedByFreq);
     std::lock_guard<std::mutex> lk(mtx_);
     if (!writeList(name, v, err)) return false;

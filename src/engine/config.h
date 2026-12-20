@@ -74,6 +74,7 @@ struct Config
     int    mp3Bitrate = 32;  // kbps (8 kHz mono -> MPEG-2.5)
     std::string wavPolicy = "keep"; // keep | mp3_only: drop the WAV of voice recordings once the MP3 exists
     // ---- anti-jam (see engine/quarantine.h and the README) ----
+    double centerAvoidKhz = 0;      // lists mode: keep the centre (DC spike) at least this far from every list frequency; 0 = off
     bool   antijamAdapt = false;    // per receiver: subtract a raised noise shelf from the detection level
     double antijamMaxDb = 15.0;     // largest compensation
     bool   antijamGain = false;     // per receiver: lower the gain by itself while the jamming lasts

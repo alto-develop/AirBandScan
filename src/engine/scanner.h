@@ -36,6 +36,11 @@ class FreqRegistry;
 class LiveAudioSink;
 class Quarantine;
 
+// Lists mode: the centre of a window carries the DC spike and the image of the converter, so it should not sit on a wanted
+// frequency. Moves the centre of the group fr[i..j] (window [lo, hi]) by at most the slack of the usable band until no
+// frequency of `fr` is closer than `avoidHz`; returns the original centre when that is not possible or avoidHz is 0.
+double chooseWindowCenter(const std::vector<double>& fr, double lo, double hi, double usableHz, double avoidHz);
+
 class Scanner
 {
 public:

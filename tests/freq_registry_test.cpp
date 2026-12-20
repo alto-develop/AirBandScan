@@ -86,6 +86,25 @@ int main()
     CHECK(reg.removeList("mil", err) && !reg.find(136.2e6, e));
 
     fs::remove_all(dir);
+    {
+        // 8.33 kHz channel names -> real frequencies (optional import mode)
+        double hz = 0;
+        CHECK(FreqRegistry::channelNameToHz(120.705, hz) && std::fabs(hz - 120.700e6) < 1);
+        CHECK(FreqRegistry::channelNameToHz(120.710, hz) && std::fabs(hz - (120.700e6 + 25000.0 / 3)) < 1);
+        CHECK(FreqRegistry::channelNameToHz(120.715, hz) && std::fabs(hz - (120.700e6 + 50000.0 / 3)) < 1);
+        CHECK(FreqRegistry::channelNameToHz(120.725, hz) && std::fabs(hz - 120.725e6) < 1);
+        CHECK(FreqRegistry::channelNameToHz(120.730, hz) && std::fabs(hz - 120.725e6) < 1);
+        CHECK(FreqRegistry::channelNameToHz(118.000, hz) && std::fabs(hz - 118.000e6) < 1);
+        CHECK(!FreqRegistry::channelNameToHz(120.720, hz));
+        std::vector<FreqEntry> v;
+        std::string e;
+        CHECK(FreqRegistry::parseCsv("freq_mhz,label\n120.705,Tower\n120.710,\n", "x", v, e, true) && v.size() == 2);
+        CHECK(std::fabs(v[0].freqHz - 120.700e6) < 1 && v[0].label == "Tower");
+        CHECK(std::fabs(v[1].freqHz - (120.700e6 + 25000.0 / 3)) < 1 && v[1].label == "ch 120.710");
+        CHECK(FreqRegistry::parseCsv("channel,label\n121.730,Ground\n", "x", v, e) && std::fabs(v[0].freqHz - 121.725e6) < 1);   // header column
+        CHECK(!FreqRegistry::parseCsv("freq_mhz\n120.720\n", "x", v, e, true) && e.find("channel name") != std::string::npos);
+        CHECK(FreqRegistry::parseCsv("freq_mhz\n120.705\n", "x", v, e) && std::fabs(v[0].freqHz - 120.705e6) < 1);               // off by default
+    }
     std::printf(failures ? "FAILED\n" : "PASS\n");
     return failures ? 1 : 0;
 }

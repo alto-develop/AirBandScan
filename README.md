@@ -455,6 +455,17 @@ longest distance seen in each 10° of bearing since midnight) and the metrics `a
 
 Keys: `adsb_enabled`, `adsb_source`, `adsb_lat`, `adsb_lon`, `adsb_interval_s` (default 2). Aircraft not heard for 60 s are dropped. Test: `ninja -C build adsb_test && ./build/adsb_test`.
 
+## Optional helpers for lists
+
+- **8.33 kHz channel names.** Lists taken from AIP / OpenAIP use channel names (120.705, 120.710, 120.715) that differ from the real frequency
+  (120.700, 120.708333, 120.716667). Tick *8.33 kHz channel names* when importing a CSV, add `?channels=1` to the import URL, or call the
+  column `channel` in the header, and the names are converted on import (names end in .x00 .x05 .x10 .x15 .x25 .x30 ...; others are
+  refused with the line number). An empty label becomes `ch 120.705`, so the original name is not lost. Off by default; the saved list
+  holds the real frequencies.
+- **Window centre away from the list frequencies** (`center_avoid_khz`, per receiver, 0 = off, 50-100 is a sensible value). Every window of
+  `scan_mode = lists` has a DC spike and an image in its centre. With this option the centre moves (as far as the window still covers its
+  group) until no list frequency is within that distance. If there is no room, the window stays as it was.
+
 ## Anti-jam (a strong neighbour, fake calls)
 
 A strong transmitter close to the antenna (or in another band) overloads the receiver, lifts the noise floor and produces fake calls and

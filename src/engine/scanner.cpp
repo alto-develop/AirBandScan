@@ -123,6 +123,23 @@ std::vector<Scanner::Window> Scanner::splitWindows(const std::vector<FreqRange>&
     return out;
 }
 
+double chooseWindowCenter(const std::vector<double>& fr, double lo, double hi, double usableHz, double avoidHz)
+{
+    const double mid = (lo + hi) * 0.5;
+    if (avoidHz <= 0) return mid;
+    auto clear = [&](double c)
+    {
+        auto it = std::lower_bound(fr.begin(), fr.end(), c - avoidHz);
+        return it == fr.end() || *it > c + avoidHz;
+    };
+    if (clear(mid)) return mid;
+    const double slack = usableHz * 0.5 - (hi - lo) * 0.5;   // how far the centre may move and still cover [lo, hi]
+    for (double s = 5000.0; s <= slack; s += 5000.0)
+        for (double sign : {1.0, -1.0})
+            if (clear(mid + sign * s)) return mid + sign * s;
+    return mid;
+}
+
 std::vector<Scanner::Window> Scanner::planWindows(const Config& cfg, double fs, std::string& err) const
 {
     if (cfg.scanMode != "lists") return splitWindows(cfg.ranges, fs);
@@ -146,7 +163,7 @@ std::vector<Scanner::Window> Scanner::planWindows(const Config& cfg, double fs, 
         size_t j = i;
         while (j + 1 < fr.size() && fr[j + 1] - fr[i] + 2 * margin <= usable) ++j;
         double lo = fr[i] - margin, hi = fr[j] + margin;
-        out.push_back({lo, hi, (lo + hi) * 0.5});
+        out.push_back({lo, hi, chooseWindowCenter(fr, lo, hi, usable, cfg.centerAvoidKhz * 1000.0)});
         i = j + 1;
     }
     return out;

@@ -890,7 +890,7 @@ HttpResponse App::route(const HttpRequest& req)
         }
         if (post)
         {
-            if (!registry.importCsv(name, req.body, err))
+            if (!registry.importCsv(name, req.body, err, req.q("channels", "0") == "1"))
                 return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
             return HttpResponse::json("{\"ok\":1}");
         }

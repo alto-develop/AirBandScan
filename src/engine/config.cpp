@@ -167,6 +167,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["adsb_interval_s"] = std::to_string(adsbIntervalS);
     m["wav_policy"] = wavPolicy;
     m["wav_days"] = std::to_string(wavDays);
+    m["center_avoid_khz"] = num(centerAvoidKhz, 0);
     m["antijam_adapt"] = antijamAdapt ? "1" : "0";
     m["antijam_max_db"] = num(antijamMaxDb, 1);
     m["antijam_gain"] = antijamGain ? "1" : "0";
@@ -359,6 +360,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             if (v != "keep" && v != "mp3_only") { err = "wav_policy: expected keep or mp3_only"; return false; }
             c.wavPolicy = v;
         }
+        else if (key == "center_avoid_khz") { if (!needNum(0, 500)) return false; c.centerAvoidKhz = d; }
         else if (key == "antijam_adapt") c.antijamAdapt = toBool(v);
         else if (key == "antijam_max_db") { if (!needNum(3, 40)) return false; c.antijamMaxDb = d; }
         else if (key == "antijam_gain") c.antijamGain = toBool(v);

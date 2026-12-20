@@ -127,6 +127,21 @@ int main()
         CHECK(SimSource::lastGain < 38.6 && SimSource::lastGain >= 38.6 - 9.01);
     }
 
+    // centre of a lists-mode window away from the wanted frequencies (optional)
+    {
+        std::vector<double> fr = {120.000e6, 120.100e6, 120.200e6};
+        // the group 120.0..120.2 has its centre on 120.100: the guard moves it
+        const double lo = 119.98e6, hi = 120.22e6, usable = 1.92e6;
+        CHECK(chooseWindowCenter(fr, lo, hi, usable, 0) == 120.100e6);                 // off
+        const double c = chooseWindowCenter(fr, lo, hi, usable, 30000.0);
+        CHECK(std::fabs(c - 120.100e6) >= 30000.0 && std::fabs(c - 120.100e6) < 1.0e6);
+        for (double f : fr) CHECK(std::fabs(c - f) > 30000.0);
+        // no room: the window is as wide as the band
+        std::vector<double> dense;
+        for (double f = 120.0e6; f <= 121.8e6; f += 20000.0) dense.push_back(f);
+        CHECK(chooseWindowCenter(dense, 119.98e6, 121.82e6, 1.92e6, 30000.0) == (119.98e6 + 121.82e6) / 2);
+    }
+
     // quarantine
     {
         Config c;

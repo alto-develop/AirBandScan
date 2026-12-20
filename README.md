@@ -365,6 +365,30 @@ For a self-hosted Bot API server set `telegram_api_url` in `airband.conf`.
 
 If the status shows `curl: (28) Operation timed out` or `(7) Failed to connect`, this machine cannot reach `api.telegram.org`. The program already waits 15 s for the connection and repeats the call over IPv4 (a common fix for broken IPv6). If that does not help, check DNS and the firewall (`curl -4 -v https://api.telegram.org` from the same machine) or set **Proxy** (`telegram_proxy = socks5h://host:1080` or `http://host:3128`; a password inside the proxy URL is masked in the web page and kept only in the config file and in a temporary file with owner-only permissions).
 
+### Several groups (`[telegram NAME]`)
+
+Live notifications can go to separate chats, each with its own lists, receivers and filter, for example HF amateur bands and aviation.
+The token, proxy and API URL stay global. Every call that matches several groups is sent to each of them. The plain `telegram_chat`
+above is the group called `main` (only when it is set). Per-group rate limits and counters. Manage them in Settings → Telegram → Groups.
+
+```
+[telegram aero]
+chat = -1001111111111
+lists = tower,guard
+rx = main,rx2          # empty = any receiver
+filter = voice         # voice | voice+review | all
+min_score = 0.3
+per_min = 6
+
+[telegram ham]
+chat = -1002222222222
+lists = ham20,ham40
+filter = voice+review
+image = 0
+```
+
+Keys: `chat` (required), `lists`, `rx`, `filter`, `min_score`, `min_duration_s`, `per_min`, `image`, `enabled`.
+
 ## Disk space: WAV and MP3
 
 Every recording is a WAV (8 kHz, 16 bit, about 58 MB per hour of transmission), and voice recordings also get an MP3 (32 kbit/s, a quarter of that size).

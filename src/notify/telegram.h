@@ -13,6 +13,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -24,6 +25,8 @@ public:
     struct Settings
     {
         bool enabled = false;
+        std::string name = "main";
+        std::vector<std::string> rx; // empty = any receiver
         std::string token, chat, filter = "voice", apiUrl = "https://api.telegram.org", proxy;
         std::vector<std::string> lists; // empty = any frequency
         double minScore = 0.0, minDurationS = 2.0;
@@ -31,6 +34,8 @@ public:
         bool image = true;
         int mp3Kbps = 32;
         static Settings from(const Config& c);
+        // A [telegram NAME] section: the global settings (token, proxy ...) with the keys of the section on top.
+        static bool fromSpec(const Config& c, const std::string& name, const std::map<std::string, std::string>& over, Settings& out, std::string& err);
     };
 
     struct Stats
@@ -45,9 +50,10 @@ public:
 
     void configure(const Config& c);
     void onRecording(const RecordingInfo& r); // store listener
-    Stats stats() const;
+    Stats stats() const; // sum over all targets
+    std::vector<std::pair<std::string, Stats>> targetStats() const;
     // Sends a short text message and returns "" or the error text.
-    std::string sendTest();
+    std::string sendTest(const std::string& target = ""); // "" = every target; errors are joined
     // Sends a file to any chat with the configured bot (used by the exports). "" or the error text.
     // A single file may be up to 50 MB (Bot API limit).
     std::string sendDocumentTo(const std::string& chat, const std::string& path, const std::string& name, const std::string& caption);
@@ -64,19 +70,25 @@ private:
     std::string call(const std::string& method, const std::vector<std::pair<std::string, std::string>>& fields,
                      const std::vector<File>& files, std::string& response, int maxTimeS = 60);
     void worker();
-    void process(const RecordingInfo& r);
-    void noteError(const std::string& e);
+    void process(const std::string& target, const RecordingInfo& r);
+    void noteError(const std::string& target, const std::string& e);
+    struct Target
+    {
+        Settings set;
+        std::deque<int64_t> sentAt;
+        Stats stats;
+        uint64_t skippedAnnounced = 0;
+    };
+    Target* find(const std::string& name); // mtx_ held
 
     RecordingStore& store_;
     FreqRegistry& reg_;
     mutable std::mutex mtx_;
     std::condition_variable cv_;
     std::atomic<bool> forceIpv4_{false};
-    Settings set_;
-    std::deque<RecordingInfo> queue_;
-    std::deque<int64_t> sentAt_; // ms of the calls sent in the last minute
-    Stats stats_;
-    uint64_t skippedAnnounced_ = 0;
+    Settings set_;                  // global part (token, api, proxy, mp3 bitrate)
+    std::vector<Target> targets_;   // "main" (telegram_chat) and every [telegram NAME]
+    std::deque<std::pair<std::string, RecordingInfo>> queue_; // target name, recording
     std::atomic<bool> stop_{false};
     std::atomic<uint64_t> seq_{0};
     std::thread th_;

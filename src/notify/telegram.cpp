@@ -62,6 +62,42 @@ TelegramNotifier::Settings TelegramNotifier::Settings::from(const Config& c)
     return s;
 }
 
+bool TelegramNotifier::Settings::fromSpec(const Config& c, const std::string& name, const std::map<std::string, std::string>& over,
+                                          Settings& out, std::string& err)
+{
+    Settings s = from(c);
+    s.name = name;
+    s.chat.clear();
+    s.rx.clear();
+    s.enabled = !c.telegramToken.empty() && c.telegramEnabled;
+    bool off = false;
+    for (auto& [k, v] : over)
+    {
+        char* end = nullptr;
+        const double d = std::strtod(v.c_str(), &end);
+        const bool num = !v.empty() && end && *end == 0;
+        auto bad = [&](const char* what) { err = "telegram " + name + ": " + k + ": " + what; return false; };
+        if (k == "chat") s.chat = v;
+        else if (k == "enabled") off = !(v == "1" || v == "true" || v == "yes" || v == "on");
+        else if (k == "filter")
+        {
+            if (v != "voice" && v != "voice+review" && v != "all") return bad("expected voice, voice+review or all");
+            s.filter = v;
+        }
+        else if (k == "lists") s.lists = splitNames(v);
+        else if (k == "rx") s.rx = splitNames(v);
+        else if (k == "min_score") { if (!num || d < 0 || d > 1) return bad("expected 0..1"); s.minScore = d; }
+        else if (k == "min_duration_s") { if (!num || d < 0 || d > 600) return bad("expected 0..600"); s.minDurationS = d; }
+        else if (k == "per_min") { if (!num || d < 1 || d > 60) return bad("expected 1..60"); s.perMin = (int)d; }
+        else if (k == "image") s.image = (v == "1" || v == "true" || v == "yes" || v == "on");
+        else { err = "telegram " + name + ": unknown key '" + k + "'"; return false; }
+    }
+    if (s.chat.empty()) { err = "telegram " + name + ": chat is required"; return false; }
+    if (off) s.enabled = false;
+    out = s;
+    return true;
+}
+
 TelegramNotifier::TelegramNotifier(RecordingStore& store, FreqRegistry& reg) : store_(store), reg_(reg)
 {
     th_ = std::thread([this] { worker(); });
@@ -78,14 +114,61 @@ void TelegramNotifier::configure(const Config& c)
 {
     std::lock_guard<std::mutex> lk(mtx_);
     set_ = Settings::from(c);
-    stats_.enabled = set_.enabled;
-    if (!set_.enabled) queue_.clear();
+    std::vector<Target> old = std::move(targets_);
+    targets_.clear();
+    auto add = [&](const Settings& s)
+    {
+        Target t;
+        for (auto& o : old)
+            if (o.set.name == s.name) { t.sentAt = o.sentAt; t.stats = o.stats; t.skippedAnnounced = o.skippedAnnounced; }
+        t.set = s;
+        t.stats.enabled = s.enabled;
+        targets_.push_back(std::move(t));
+    };
+    if (!c.telegramChat.empty()) add(set_);
+    for (auto& sp : c.telegramTargets)
+    {
+        Settings s;
+        std::string err;
+        if (Settings::fromSpec(c, sp.name, sp.over, s, err)) add(s);
+        else logWrite("[telegram] %s", err.c_str());
+    }
+    for (auto it = queue_.begin(); it != queue_.end();)
+    {
+        Target* t = find(it->first);
+        it = (t && t->set.enabled) ? it + 1 : queue_.erase(it);
+    }
+}
+
+TelegramNotifier::Target* TelegramNotifier::find(const std::string& name)
+{
+    for (auto& t : targets_)
+        if (t.set.name == name) return &t;
+    return nullptr;
 }
 
 TelegramNotifier::Stats TelegramNotifier::stats() const
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    return stats_;
+    Stats o;
+    for (auto& t : targets_)
+    {
+        o.enabled = o.enabled || t.stats.enabled;
+        o.sent += t.stats.sent;
+        o.failed += t.stats.failed;
+        o.skipped += t.stats.skipped;
+        o.filtered += t.stats.filtered;
+        if (!t.stats.lastError.empty()) o.lastError = t.stats.lastError;
+    }
+    return o;
+}
+
+std::vector<std::pair<std::string, TelegramNotifier::Stats>> TelegramNotifier::targetStats() const
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::vector<std::pair<std::string, Stats>> o;
+    for (auto& t : targets_) o.push_back({t.set.name, t.stats});
+    return o;
 }
 
 bool TelegramNotifier::matches(const Settings& s, const RecordingInfo& r, const FreqRegistry& reg)
@@ -95,29 +178,42 @@ bool TelegramNotifier::matches(const Settings& s, const RecordingInfo& r, const 
     else if (s.filter != "all") return false;
     if (r.score < s.minScore) return false;
     if (r.durationMs < s.minDurationS * 1000.0) return false;
+    if (!s.rx.empty())
+    {
+        const std::string rx = r.rx.empty() ? "main" : r.rx;
+        if (std::find(s.rx.begin(), s.rx.end(), rx) == s.rx.end()) return false;
+    }
     if (!s.lists.empty() && !reg.inLists(r.freqHz, s.lists)) return false;
     return true;
 }
 
+// One recording can belong to several groups: it is queued once for every target it matches.
 void TelegramNotifier::onRecording(const RecordingInfo& r)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    if (!set_.enabled) return;
-    if (!matches(set_, r, reg_))
-    {
-        ++stats_.filtered;
-        return;
-    }
-    // Rate limit: calls per minute; the rest is counted and announced later.
     const int64_t now = nowMs();
-    while (!sentAt_.empty() && now - sentAt_.front() > 60000) sentAt_.pop_front();
-    if ((int)(sentAt_.size() + queue_.size()) >= set_.perMin)
+    bool any = false;
+    for (auto& t : targets_)
     {
-        ++stats_.skipped;
-        return;
+        if (!t.set.enabled) continue;
+        if (!matches(t.set, r, reg_))
+        {
+            ++t.stats.filtered;
+            continue;
+        }
+        // Rate limit per target: calls per minute; the rest is counted and announced later.
+        while (!t.sentAt.empty() && now - t.sentAt.front() > 60000) t.sentAt.pop_front();
+        size_t queued = 0;
+        for (auto& q : queue_) queued += q.first == t.set.name;
+        if ((int)(t.sentAt.size() + queued) >= t.set.perMin)
+        {
+            ++t.stats.skipped;
+            continue;
+        }
+        queue_.push_back({t.set.name, r});
+        any = true;
     }
-    queue_.push_back(r);
-    cv_.notify_one();
+    if (any) cv_.notify_one();
 }
 
 std::string TelegramNotifier::caption(const RecordingInfo& r)
@@ -263,12 +359,15 @@ std::string TelegramNotifier::call(const std::string& method, const std::vector<
     return r;
 }
 
-void TelegramNotifier::noteError(const std::string& e)
+void TelegramNotifier::noteError(const std::string& target, const std::string& e)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    ++stats_.failed;
-    stats_.lastError = e;
-    logWrite("[telegram] %s", e.c_str());
+    if (Target* t = find(target))
+    {
+        ++t->stats.failed;
+        t->stats.lastError = e;
+    }
+    logWrite("[telegram %s] %s", target.c_str(), e.c_str());
 }
 
 bool TelegramNotifier::hasToken() const
@@ -289,19 +388,32 @@ std::string TelegramNotifier::sendDocumentTo(const std::string& chat, const std:
     return e;
 }
 
-std::string TelegramNotifier::sendTest()
+std::string TelegramNotifier::sendTest(const std::string& target)
 {
-    Settings s;
+    std::vector<Settings> list;
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        s = set_;
+        for (auto& t : targets_)
+            if (target.empty() || t.set.name == target) list.push_back(t.set);
     }
-    if (!s.enabled) return "Telegram is off or the token / chat is empty";
-    std::string resp;
-    std::string e = call("sendMessage", {{"chat_id", s.chat}, {"text", "AirBandScan: test message"}}, {}, resp);
-    std::lock_guard<std::mutex> lk(mtx_);
-    stats_.lastError = e;
-    return e;
+    if (list.empty()) return target.empty() ? "no Telegram chat is set" : "no such target: " + target;
+    std::string all;
+    for (auto& s : list)
+    {
+        std::string e;
+        if (!s.enabled) e = "Telegram is off or the token is empty";
+        else
+        {
+            std::string resp;
+            e = call("sendMessage", {{"chat_id", s.chat}, {"text", "AirBandScan: test message (" + s.name + ")"}}, {}, resp);
+        }
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            if (Target* t = find(s.name)) t->stats.lastError = e;
+        }
+        if (!e.empty()) all += (all.empty() ? "" : "; ") + (list.size() > 1 ? s.name + ": " : std::string()) + e;
+    }
+    return all;
 }
 
 // ---- spectrogram picture -------------------------------------------------
@@ -358,10 +470,9 @@ Image TelegramNotifier::spectrogram(const std::string& spgPath)
 
 void TelegramNotifier::worker()
 {
-    uint64_t lastAnnounce = 0;
     while (!stop_)
     {
-        RecordingInfo r;
+        std::pair<std::string, RecordingInfo> item;
         bool have = false;
         {
             std::unique_lock<std::mutex> lk(mtx_);
@@ -369,45 +480,47 @@ void TelegramNotifier::worker()
             if (stop_) return;
             if (!queue_.empty())
             {
-                r = queue_.front();
+                item = queue_.front();
                 queue_.pop_front();
                 have = true;
             }
         }
-        if (have) process(r);
+        if (have) process(item.first, item.second);
 
-        // Tell the chat how many calls the rate limit swallowed (once the queue is idle).
-        std::string text;
+        // Tell each chat how many calls the rate limit swallowed (once the queue is idle).
+        if (!have)
         {
-            std::lock_guard<std::mutex> lk(mtx_);
-            if (set_.enabled && queue_.empty() && stats_.skipped > skippedAnnounced_ && stats_.skipped > lastAnnounce)
-            {
-                text = std::to_string(stats_.skipped - skippedAnnounced_) + " call(s) not sent (limit " + std::to_string(set_.perMin) + " per minute)";
-                skippedAnnounced_ = stats_.skipped;
-                lastAnnounce = stats_.skipped;
-            }
-        }
-        if (!text.empty())
-        {
-            std::string resp, chat;
+            std::vector<std::pair<std::string, std::pair<std::string, std::string>>> msgs; // target -> chat, text
             {
                 std::lock_guard<std::mutex> lk(mtx_);
-                chat = set_.chat;
+                if (queue_.empty())
+                    for (auto& t : targets_)
+                        if (t.set.enabled && t.stats.skipped > t.skippedAnnounced)
+                        {
+                            msgs.push_back({t.set.name, {t.set.chat, std::to_string(t.stats.skipped - t.skippedAnnounced) +
+                                                                         " call(s) not sent (limit " + std::to_string(t.set.perMin) + " per minute)"}});
+                            t.skippedAnnounced = t.stats.skipped;
+                        }
             }
-            std::string e = call("sendMessage", {{"chat_id", chat}, {"text", text}}, {}, resp);
-            if (!e.empty()) noteError(e);
+            for (auto& m : msgs)
+            {
+                std::string resp;
+                std::string e = call("sendMessage", {{"chat_id", m.second.first}, {"text", m.second.second}}, {}, resp);
+                if (!e.empty()) noteError(m.first, e);
+            }
         }
     }
 }
 
-void TelegramNotifier::process(const RecordingInfo& r)
+void TelegramNotifier::process(const std::string& target, const RecordingInfo& r)
 {
     Settings s;
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        s = set_;
-        if (!s.enabled) return;
-        sentAt_.push_back(nowMs());
+        Target* t = find(target);
+        if (!t || !t->set.enabled) return;
+        s = t->set;
+        t->sentAt.push_back(nowMs());
     }
     const std::string cap = caption(r);
     std::string resp, err;
@@ -427,7 +540,7 @@ void TelegramNotifier::process(const RecordingInfo& r)
                 if (err.empty()) replyTo = jsonNumber(resp, "message_id");
             }
             fs::remove(png, ec);
-            if (!err.empty()) { noteError(err); return; }
+            if (!err.empty()) { noteError(target, err); return; }
         }
     }
 
@@ -447,8 +560,11 @@ void TelegramNotifier::process(const RecordingInfo& r)
         file = {"document", store_.path(r.id, ".wav"), "audio/wav", r.id + ".wav"};
     }
     err = call(method, f, {file}, resp);
-    if (!err.empty()) { noteError(err); return; }
+    if (!err.empty()) { noteError(target, err); return; }
     std::lock_guard<std::mutex> lk(mtx_);
-    ++stats_.sent;
-    stats_.lastError.clear();
+    if (Target* t = find(target))
+    {
+        ++t->stats.sent;
+        t->stats.lastError.clear();
+    }
 }

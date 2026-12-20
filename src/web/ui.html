@@ -508,6 +508,10 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <label class="field"><span>Spectrogram picture</span><span><input type="checkbox" name="telegram_image"></span></label>
           <div class="field"><span></span><span><button type="button" class="btn sm" id="tgTest">Send test message</button> <span class="msg" id="tgMsg"></span>
             <span class="hint">Save the settings first. “Only these lists” takes frequencies from the lists on the Frequencies page (an <i>ignore</i> entry never matches), so a list is the way to choose particular frequencies. Telegram allows roughly 20 messages a minute per group; calls over the limit are counted and announced in the chat. The token is stored in <span class="mono">airband.conf</span> (owner-only permissions) and is never shown again here. Needs the <span class="mono">curl</span> tool on the computer.</span></span></div>
+          <div class="field" style="display:block;margin-top:14px"><b>Groups</b>
+            <span class="hint">Each group is a separate chat with its own lists, receivers and filter (e.g. HF amateur 20 m / 40 m and aviation). A call goes to every group it matches. Keys: <span class="mono">chat, lists, rx, filter, min_score, min_duration_s, per_min, image, enabled</span>. The fields above are the “main” group (used when Chat is set).</span>
+            <div id="tgList" style="margin-top:8px"></div>
+            <button type="button" class="btn sm" id="tgAdd">Add group</button></div>
         </div></div>
         <div class="panel"><div class="phead"><h2>Icecast</h2><span class="sub">live audio of calls as an MP3 stream</span></div><div class="pbody">
           <label class="field"><span>Stream to Icecast</span><span><input type="checkbox" name="icecast_enabled"></span></label>
@@ -1231,12 +1235,36 @@ async function icStatus() { try { const t = await api("/api/icecast");
   $("#icMsg").textContent = t.enabled ? `${t.connected}/${t.streams} mounts connected · ${(t.bytes/1048576).toFixed(1)} MB sent · reconnects ${t.reconnects}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
 async function tgStatus() { try { const t = await api("/api/telegram");
   $("#tgMsg").textContent = t.enabled ? `sent ${t.sent} · failed ${t.failed} · skipped ${t.skipped} · filtered out ${t.filtered}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
+async function loadTgGroups() {
+  let d; try { d = await api("/api/telegram"); } catch (e) { return; }
+  $("#tgList").innerHTML = d.targets.map(x => `<div class="tgbox" data-n="${esc(x.name)}" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b class="mono">${esc(x.name)}</b>
+      <span class="tag ${!x.valid ? "warn" : x.error ? "warn" : x.active ? "ok" : ""}">${!x.valid ? "invalid" : x.active ? "on" : "off"}</span>
+      <span class="sub">sent ${x.sent} · failed ${x.failed} · skipped ${x.skipped} · filtered out ${x.filtered}</span><span style="flex:1"></span>
+      <button type="button" class="btn sm" data-a="test">Test</button><button type="button" class="btn sm danger" data-a="del">Delete</button></div>
+    ${x.problem ? `<div class="hint" style="color:var(--bad,#b3261e);margin:6px 0">${esc(x.problem)}</div>` : ""}
+    ${x.error ? `<div class="hint" style="color:var(--bad,#b3261e);margin:6px 0">last error: ${esc(x.error)}</div>` : ""}
+    <textarea class="mono" rows="${Math.max(3, x.over.split("\n").length)}" style="width:100%;margin-top:8px" placeholder="key = value">${esc(x.over)}</textarea>
+    <div style="margin-top:6px"><button type="button" class="btn sm primary" data-a="save">Save group</button></div></div>`).join("") || `<div class="hint">No extra groups.</div>`;
+}
+$("#tgList").onclick = async e => {
+  const a = e.target.dataset.a; if (!a) return; const box = e.target.closest(".tgbox"), n = box.dataset.n; let r;
+  if (a === "save") r = await post("/api/telegram/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent(box.querySelector("textarea").value));
+  else if (a === "del") { if (!confirm("Delete group '" + n + "'?")) return; r = await post("/api/telegram/delete?name=" + encodeURIComponent(n)); }
+  else r = await post("/api/telegram/test?name=" + encodeURIComponent(n));
+  toast(r.ok ? (a === "test" ? "Test message sent" : "Saved") : r.error || "Failed");
+  if (a !== "test") loadTgGroups();
+};
+$("#tgAdd").onclick = async () => { const n = prompt("Group name (letters, digits, _ -):", "group" + ($("#tgList").querySelectorAll(".tgbox").length + 1)); if (!n) return;
+  const chat = prompt("Chat id or @channel of this group:", ""); if (!chat) return;
+  const r = await post("/api/telegram/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("chat = " + chat + "\nlists = \nfilter = voice\n"));
+  toast(r.ok ? "Added" : r.error); loadTgGroups(); };
 $("#tgTest").onclick = async () => { $("#tgMsg").textContent = "sending…"; const r = await post("/api/telegram/test");
   $("#tgMsg").textContent = r.ok ? "test message sent" : "failed: " + r.error; };
 $("#rxAdd").onclick = async () => { const n = prompt("Receiver name (letters, digits, _ -):", "rx" + (((status && status.receivers) || []).length + 1)); if (!n) return;
   const r = await post("/api/receivers/save", "name=" + encodeURIComponent(n) + "&over=" + encodeURIComponent("device = " + $("#rxNewDev").value + "\ndevice_serial = \n")); toast(r.ok ? "Added" : r.error); await pollStatus(); loadReceivers(); };
 async function loadConfig() {
-  tgStatus(); icStatus(); loadExports();
+  tgStatus(); icStatus(); loadExports(); loadTgGroups();
   const d = await api("/api/config"); cfgLoaded = d.config; loadReceivers(); const f = $("#cfgForm");
   $("#fDevice").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");
   $("#rxNewDev").innerHTML = d.devices.map(x => `<option value="${x}">${DEV_NAMES[x] || x}</option>`).join("");

@@ -135,6 +135,13 @@ struct Config
         std::map<std::string, std::string> over;
     };
     std::vector<ExportSpec> exports;
+    // Optional [telegram NAME] sections: live notifications to separate chats (see notify/telegram.h).
+    struct TelegramSpec
+    {
+        std::string name;
+        std::map<std::string, std::string> over;
+    };
+    std::vector<TelegramSpec> telegramTargets;
     // ADS-B: aircraft.json of an external decoder (readsb, dump1090-fa, tar1090)
     bool   adsbEnabled = false;
     std::string adsbSource = "http://127.0.0.1:8080/data/aircraft.json"; // URL, or a file such as /run/readsb/aircraft.json

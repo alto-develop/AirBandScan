@@ -408,6 +408,7 @@ bool Config::forReceiver(const std::string& name, Config& out, std::string& err)
     out = *this;
     out.receivers.clear();
     out.exports.clear();
+    out.telegramTargets.clear();
     out.receiverName = name.empty() ? "main" : name;
     for (auto& r : receivers)
         if (r.name == name)
@@ -457,9 +458,11 @@ bool Config::load(const std::string& path, std::string& err)
     std::map<std::string, std::string> kv;
     std::vector<ReceiverSpec> rx;
     std::vector<ExportSpec> ex;
+    std::vector<TelegramSpec> tg;
     std::string line;
     ReceiverSpec* cur = nullptr;
     ExportSpec* curEx = nullptr;
+    TelegramSpec* curTg = nullptr;
     while (std::getline(f, line))
     {
         line = trim(line);
@@ -468,6 +471,17 @@ bool Config::load(const std::string& path, std::string& err)
         {
             size_t e = line.find(']');
             std::string head = e == std::string::npos ? "" : trim(line.substr(1, e - 1));
+            if (head.rfind("telegram", 0) == 0 && validReceiverName(trim(head.substr(8))))
+            {
+                std::string nm = trim(head.substr(8));
+                for (auto& r : tg)
+                    if (r.name == nm) { err = "telegram " + nm + " defined twice"; return false; }
+                tg.push_back({nm, {}});
+                curTg = &tg.back();
+                curEx = nullptr;
+                cur = nullptr;
+                continue;
+            }
             if (head.rfind("export", 0) == 0 && validReceiverName(trim(head.substr(6))))
             {
                 std::string nm = trim(head.substr(6));
@@ -475,12 +489,13 @@ bool Config::load(const std::string& path, std::string& err)
                     if (r.name == nm) { err = "export " + nm + " defined twice"; return false; }
                 ex.push_back({nm, {}});
                 curEx = &ex.back();
+                curTg = nullptr;
                 cur = nullptr;
                 continue;
             }
             if (head.rfind("rx", 0) != 0 || !validReceiverName(trim(head.substr(2))))
             {
-                err = "bad section '" + line + "' (expected [rx NAME] or [export NAME])";
+                err = "bad section '" + line + "' (expected [rx NAME], [export NAME] or [telegram NAME])";
                 return false;
             }
             std::string nm = trim(head.substr(2));
@@ -489,12 +504,14 @@ bool Config::load(const std::string& path, std::string& err)
             rx.push_back({nm, {}});
             cur = &rx.back();
             curEx = nullptr;
+            curTg = nullptr;
             continue;
         }
         size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-        if (curEx) curEx->over[k] = v;
+        if (curTg) curTg->over[k] = v;
+        else if (curEx) curEx->over[k] = v;
         else if (cur)
         {
             if (isGlobalKey(k)) { err = "receiver " + cur->name + ": " + k + " is a global setting"; return false; }
@@ -505,6 +522,7 @@ bool Config::load(const std::string& path, std::string& err)
     if (!fromMap(kv, err)) return false;
     receivers = rx;
     exports = ex;
+    telegramTargets = tg;
     for (auto& r : receivers) // validate every overlay now
     {
         Config tmp;
@@ -529,6 +547,11 @@ bool Config::save(const std::string& path) const
     for (auto& r : exports)
     {
         f << "\n[export " << r.name << "]\n";
+        for (auto& [k, v] : r.over) f << k << " = " << v << "\n";
+    }
+    for (auto& r : telegramTargets)
+    {
+        f << "\n[telegram " << r.name << "]\n";
         for (auto& [k, v] : r.over) f << k << " = " << v << "\n";
     }
     f.close();

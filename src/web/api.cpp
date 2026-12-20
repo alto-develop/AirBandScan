@@ -881,7 +881,7 @@ HttpResponse App::route(const HttpRequest& req)
 
     if (p == "/api/telegram/test" && post)
     {
-        std::string e = telegram.sendTest();
+        std::string e = telegram.sendTest(req.q("name", ""));
         return HttpResponse::json(std::string("{\"ok\":") + (e.empty() ? "1" : "0") + ",\"error\":" + jsonEscape(e) + "}");
     }
     if (p == "/api/icecast")
@@ -893,10 +893,75 @@ HttpResponse App::route(const HttpRequest& req)
     }
     if (p == "/api/telegram")
     {
+        Config c;
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            c = cfg;
+        }
         auto t = telegram.stats();
-        return HttpResponse::json("{\"enabled\":" + std::to_string(t.enabled ? 1 : 0) + ",\"sent\":" + std::to_string(t.sent) +
-                                  ",\"failed\":" + std::to_string(t.failed) + ",\"skipped\":" + std::to_string(t.skipped) +
-                                  ",\"filtered\":" + std::to_string(t.filtered) + ",\"error\":" + jsonEscape(t.lastError) + "}");
+        auto per = telegram.targetStats();
+        auto statOf = [&](const std::string& n, std::ostringstream& o)
+        {
+            for (auto& [nm, x] : per)
+                if (nm == n)
+                {
+                    o << ",\"active\":" << (x.enabled ? 1 : 0) << ",\"sent\":" << x.sent << ",\"failed\":" << x.failed << ",\"skipped\":" << x.skipped
+                      << ",\"filtered\":" << x.filtered << ",\"error\":" << jsonEscape(x.lastError);
+                    return;
+                }
+            o << ",\"active\":0,\"sent\":0,\"failed\":0,\"skipped\":0,\"filtered\":0,\"error\":\"\"";
+        };
+        std::ostringstream o;
+        o << "{\"enabled\":" << (t.enabled ? 1 : 0) << ",\"sent\":" << t.sent << ",\"failed\":" << t.failed << ",\"skipped\":" << t.skipped
+          << ",\"filtered\":" << t.filtered << ",\"error\":" << jsonEscape(t.lastError) << ",\"main\":" << (c.telegramChat.empty() ? 0 : 1)
+          << ",\"targets\":[";
+        bool f1 = true;
+        for (auto& sp : c.telegramTargets)
+        {
+            TelegramNotifier::Settings s;
+            std::string e;
+            const bool ok = TelegramNotifier::Settings::fromSpec(c, sp.name, sp.over, s, e);
+            if (!f1) o << ',';
+            f1 = false;
+            o << "{\"name\":" << jsonEscape(sp.name) << ",\"over\":" << jsonEscape(Config::overToText(sp.over)) << ",\"valid\":" << (ok ? 1 : 0)
+              << ",\"problem\":" << jsonEscape(ok ? "" : e);
+            statOf(sp.name, o);
+            o << '}';
+        }
+        o << "]}";
+        return HttpResponse::json(o.str());
+    }
+    if (p == "/api/telegram/save" && post)
+    {
+        auto f = req.form();
+        std::string name = f["name"], err;
+        if (!Config::validReceiverName(name) || name == "main")
+            return HttpResponse::json("{\"ok\":0,\"error\":\"name: letters, digits, _ and - (up to 20), not 'main'\"}", 400);
+        auto over = Config::overFromText(f["over"]);
+        {
+            std::lock_guard<std::mutex> lk(cfgMtx);
+            TelegramNotifier::Settings tmp;
+            if (!TelegramNotifier::Settings::fromSpec(cfg, name, over, tmp, err))
+                return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
+            bool found = false;
+            for (auto& r : cfg.telegramTargets)
+                if (r.name == name) { r.over = over; found = true; }
+            if (!found) cfg.telegramTargets.push_back({name, over});
+            if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
+            telegram.configure(cfg);
+        }
+        return HttpResponse::json("{\"ok\":1}");
+    }
+    if (p == "/api/telegram/delete" && post)
+    {
+        std::string name = req.q("name", "");
+        std::lock_guard<std::mutex> lk(cfgMtx);
+        auto it = std::remove_if(cfg.telegramTargets.begin(), cfg.telegramTargets.end(), [&](const Config::TelegramSpec& r) { return r.name == name; });
+        if (it == cfg.telegramTargets.end()) return HttpResponse::json("{\"ok\":0,\"error\":\"no such target\"}", 404);
+        cfg.telegramTargets.erase(it, cfg.telegramTargets.end());
+        if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
+        telegram.configure(cfg);
+        return HttpResponse::json("{\"ok\":1}");
     }
 
     // ---- ADS-B ----

@@ -1,3 +1,0 @@
-freq_mhz,label,modulation,bandwidth_hz,rule
-121.50000,Guard,,,auto
-134.47500,Tower,,,ignore

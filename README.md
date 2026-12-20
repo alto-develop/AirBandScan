@@ -377,6 +377,20 @@ The WAV is also what the classifier is checked against (reviewing, "Voice always
   `mp3_auto = 1` must be on, otherwise there is nothing to fall back to.
 * Removal cannot be undone and the policy also applies to the older recordings. `retention_days` and `max_storage_gb` still remove whole recordings.
 
+## Digital-looking signals (DMR, LoRa, FSK...)
+
+The **Digital** page lists frequencies whose recordings look like digital signals. **Nothing is decoded** and no voice / doubtful decision depends on it; the point is to see
+what is on the air and to be able to put the frequency on the *Ignore* list.
+
+* When a transmission opens, the scanner measures the width of the peak in its spectrum (6 dB and 15 dB below the maximum). This costs a few bin comparisons once per transmission and
+  does not touch the scanning loop. The width and a guess (`dig_class`) are written to the `.meta` file: `bw6_hz`, `bw15_hz`, `dig_class`.
+* Classes, all of them guesses: **narrow data** (FSK / PSK / modems; from the audio features), **about 12.5 kHz** (DMR / NXDN / P25?: 7-18 kHz wide, flat-topped, steady),
+  **about 25 kHz** (VDL2 / TETRA?) and **wideband** (50 kHz and more: LoRa, spread spectrum, video?). Recordings judged to be voice are never labelled digital.
+* The width is counted in bins of the scan window (about 2.3 kHz at 2.4 Msps), so it is only a rough measure and a narrow digital signal cannot be told from an AM carrier by width alone.
+  Wide signals open several channels next to each other; the Digital page shows them as one frequency each.
+* Thresholds are first guesses: check them against the frequencies you know and tell me which ones are wrong.
+* Test: `ninja -C build digital_test && ./build/digital_test`.
+
 ## ADS-B (aircraft from readsb / dump1090)
 
 AirBandScan does not decode Mode S itself. A decoder runs next to it on its **own RTL-SDR**; AirBandScan reads its `aircraft.json` and shows the **ADS-B** page:

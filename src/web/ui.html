@@ -208,6 +208,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
       <a href="#review" data-page="review">To review <span class="count" id="cReview">0</span></a>
       <a href="#freqs" data-page="freqs">Frequencies</a>
       <a href="#spectrum" data-page="spectrum">Spectrum &amp; undecoded <span class="count" id="cOther">0</span></a>
+      <a href="#digital" data-page="digital">Digital <span class="count" id="cDig">0</span></a>
       <a href="#adsb" data-page="adsb">ADS-B <span class="count" id="cAdsb">0</span></a>
       <a href="#sat" data-page="sat">Satellites <span class="count" id="cImg">0</span></a>
       <a href="#settings" data-page="settings">Settings</a>
@@ -349,6 +350,20 @@ table.ft th.sorted.desc::after{content:" ▼"}
   </section>
 
   <!-- ================= SATELLITES ================= -->
+  <section class="page" id="page-digital">
+    <div class="grid">
+      <div class="panel">
+        <div class="phead"><h2>Digital-looking signals</h2><span class="sub" id="digTotal"></span></div>
+        <div class="pbody">
+          <div class="sub" style="margin-bottom:10px">Nothing here is decoded and no decision of the scanner depends on it. The class is a <b>guess</b> from the width and the shape of the signal in the
+            scan spectrum and from the audio (steadiness, flatness): <b>narrow data</b> (FSK / PSK / modems), <b>about 12.5 kHz</b> (DMR / NXDN / P25?), <b>about 25 kHz</b> (VDL2 / TETRA?),
+            <b>wideband</b> (LoRa, spread spectrum, video?). Widths are measured in bins of the scan window (a few kHz each), so treat them as rough. Use <b>Ignore</b> to stop recording a frequency.</div>
+          <div class="tablewrap"><table class="ft"><thead><tr><th>Frequency, MHz</th><th>Label</th><th>Class</th><th class="num">Digital rec.</th><th class="num">All rec.</th><th class="num">Width kHz</th><th>Last</th><th>Rule</th><th></th></tr></thead>
+            <tbody id="digBody"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+  </section>
   <section class="page" id="page-adsb">
     <div class="grid">
       <div class="panel">
@@ -593,7 +608,7 @@ function fitCanvas(c) { const r = c.getBoundingClientRect(), d = devicePixelRati
 let page = "voice";
 function route() {
   page = (location.hash || "#voice").slice(1);
-  if (!["voice", "review", "freqs", "spectrum", "adsb", "sat", "settings"].includes(page)) page = "voice";
+  if (!["voice", "review", "freqs", "spectrum", "digital", "adsb", "sat", "settings"].includes(page)) page = "voice";
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + page));
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.page === page));
   if (page === "settings") loadConfig();
@@ -601,6 +616,7 @@ function route() {
   if (page === "voice") { loadDays(); loadVoice(true); }
   if (page === "review") loadReview(true);
   if (page === "freqs") { loadFreqTable(); loadLists(); }
+  if (page === "digital") loadFreqTable();
   if (page === "adsb") { pollAdsb(); }
   if (page === "sat") { satFormInit(); loadImages(true); pollSat(); }
 }
@@ -915,7 +931,7 @@ function renderFreqTable() {
     (m === "voice" && x.rule === "voice") || (m === "ignore" && x.rule === "ignore") || (m === "none" && !x.rule))
     .sort(ftCmp);
   document.querySelectorAll("table.ft th[data-s]").forEach(h => { h.classList.toggle("sorted", h.dataset.s === ftSort.k); h.classList.toggle("desc", h.dataset.s === ftSort.k && ftSort.desc); });
-  $("#ftTotal").textContent = ftRows.length + " frequencies";
+  $("#ftTotal").textContent = ftRows.length + " frequencies"; renderDigital();
   const hintText = {interference: "looks like interference", voice: "looks like voice", digital: "noise-like spectrum: digital mode or noise?", steady: "steady carrier or tone, long: stuck transmitter or spur?", nospeech: "no speech activity found in the recordings", sparse: "voice, but mostly silence: squelch too low or long pauses?"};
   $("#ftBody").innerHTML = rows.map(x => `<tr data-f="${x.f}">
     <td class="mono"><a href="#voice" data-go="1">${fmtF(x.f)}</a></td><td>${esc(x.label || "")}</td>
@@ -928,6 +944,16 @@ function renderFreqTable() {
     '<tr><td colspan="11" class="empty">No frequencies yet.</td></tr>';
 }
 $("#ftFilter").onchange = renderFreqTable;
+const DIG_TITLE = {narrow: "Narrow data (FSK / PSK?)", "12k5": "≈12.5 kHz digital (DMR / NXDN / P25?)", "25k": "≈25 kHz digital (VDL2 / TETRA?)", wide: "Wideband (LoRa / spread spectrum?)"};
+function renderDigital() {
+  const rows = ftRows.filter(x => x.digN > 0).sort((a, b) => b.digN - a.digN || a.f - b.f);
+  $("#cDig").textContent = rows.length; $("#digTotal").textContent = rows.length + " frequencies";
+  $("#digBody").innerHTML = rows.map(x => `<tr data-f="${x.f}"><td class="mono"><a href="#voice" data-go="1">${fmtF(x.f)}</a></td><td>${esc(x.label || "")}</td>
+    <td><span class="tag warn">${esc(DIG_TITLE[x.dig] || x.dig)}</span></td><td class="num">${x.digN}</td><td class="num">${x.n}</td><td class="num">${x.bw >= 0 ? x.bw.toFixed(1) : ""}</td><td>${rel(x.last)}</td>
+    <td>${x.rule ? `<span class="tag ${x.rule === "voice" ? "ok" : "warn"}">${x.rule}</span>` : ""}</td>
+    <td><div class="acts"><button class="btn sm" data-a="ignore">Ignore</button>${x.rule ? '<button class="btn sm" data-a="auto">Reset</button>' : ""}<button class="btn sm danger" data-a="del">Delete rec.</button></div></td></tr>`).join("") ||
+    '<tr><td colspan="9" class="empty">No digital-looking signals recorded yet.</td></tr>';
+}
 $("#ftBody").onclick = async e => {
   const tr = e.target.closest("tr"); if (!tr) return; const f = +tr.dataset.f, mhz = (f / 1e6).toFixed(5);
   if (e.target.dataset.go) { const s = $("#vFreq"), v = (f / 1e6).toFixed(4);
@@ -944,6 +970,7 @@ $("#ftBody").onclick = async e => {
   if (r && !r.ok) toast(r.error || "Failed");
   loadFreqTable(); loadLists(); pollStatus();
 };
+$("#digBody").onclick = $("#ftBody").onclick;
 async function loadLists() {
   let ls; try { ls = await api("/api/lists"); } catch (e) { return; }
   $("#lsBody").innerHTML = ls.map(x => `<tr data-n="${esc(x.name)}"><td class="mono">${esc(x.name)}</td><td class="num">${x.n}</td>

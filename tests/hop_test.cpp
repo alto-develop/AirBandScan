@@ -12,6 +12,8 @@
 
 std::vector<SimSignal> SimSource::signals;
 
+static int shapeMissing = 0;
+
 int main()
 {
     std::filesystem::remove_all("hoptest_rec");
@@ -48,7 +50,13 @@ int main()
     int ok = 0;
     for (double f : {118.500e6, 120.100e6, 121.700e6})
         for (auto& r : items)
-            if (std::fabs(r.freqHz - f) < 1000) { ++ok; std::printf("found %.4f MHz %d ms\n", r.freqHz / 1e6, r.durationMs); break; }
+            if (std::fabs(r.freqHz - f) < 1000)
+            {
+                ++ok;
+                std::printf("found %.4f MHz %d ms, width -6 dB %.1f kHz, class '%s'\n", r.freqHz / 1e6, r.durationMs, r.bw6Hz / 1000.0, r.digClass.c_str());
+                if (r.bw6Hz < 0) { std::printf("FAIL: signal width was not recorded\n"); ++shapeMissing; }
+                break;
+            }
     std::printf("%d/3 transmissions recorded, %d total -> %s\n", ok, total, ok == 3 && total == 3 ? "PASS" : "FAIL");
     int rc = (ok == 3 && total == 3) ? 0 : 1;
 
@@ -133,5 +141,6 @@ int main()
     std::filesystem::remove_all("hoptest_rec3");
     std::filesystem::remove_all("hoptest_lists");
     std::filesystem::remove_all("hoptest_lists_empty");
+    if (shapeMissing) rc = 1;
     return rc;
 }

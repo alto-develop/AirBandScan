@@ -39,6 +39,8 @@ struct RecordingInfo
     double  vadFrac = -1;                      // share of the call with speech (vad.h); -1 = not measured
     int     vadLeadMs = 0, vadTailMs = 0, vadPauseMs = 0;
     std::string vadEngine;
+    double  bw6Hz = -1, bw15Hz = -1;           // occupied bandwidth in the scanner spectrum (digital.h)
+    std::string digClass;                      // "", narrow, 12k5, 25k, wide: a guess, see digital.h
     double  hfRatio = -1, flatness = -1, steadyFrac = -1; // classifier features, see classifier.h
     std::string rx;           // receiver that recorded it
     std::string label;        // name of the frequency from the lists at record time
@@ -131,6 +133,10 @@ public:
         double  hfSum = 0.0, flatSum = 0.0, steadySum = 0.0;
         int     vadN = 0;                  // recordings with a VAD measurement
         double  vadSum = 0.0;
+        int     digN = 0;                  // recordings with a digital-looking class
+        std::map<std::string, int> digClasses;
+        double  bw6Sum = 0.0;
+        int     bwN = 0;
     };
     std::vector<FreqStat> freqTable();
 

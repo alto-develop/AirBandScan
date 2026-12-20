@@ -107,6 +107,8 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     f << "reason=" << r.reason << "\n";
     f << "rx=" << r.rx << "\n";
     f << "hf_ratio=" << r.hfRatio << "\nflatness=" << r.flatness << "\nsteady_frac=" << r.steadyFrac << "\n";
+    if (r.bw6Hz >= 0) f << "bw6_hz=" << r.bw6Hz << "\nbw15_hz=" << r.bw15Hz << "\n";
+    if (!r.digClass.empty()) f << "dig_class=" << r.digClass << "\n";
     if (r.vadFrac >= 0)
         f << "vad_frac=" << r.vadFrac << "\nvad_lead_ms=" << r.vadLeadMs << "\nvad_tail_ms=" << r.vadTailMs
           << "\nvad_pause_ms=" << r.vadPauseMs << "\nvad_engine=" << r.vadEngine << "\n";
@@ -162,6 +164,9 @@ void RecordingStore::load()
         r.vadTailMs = kv.count("vad_tail_ms") ? std::atoi(kv["vad_tail_ms"].c_str()) : 0;
         r.vadPauseMs = kv.count("vad_pause_ms") ? std::atoi(kv["vad_pause_ms"].c_str()) : 0;
         r.vadEngine = kv["vad_engine"];
+        r.bw6Hz = kv.count("bw6_hz") ? std::atof(kv["bw6_hz"].c_str()) : -1;
+        r.bw15Hz = kv.count("bw15_hz") ? std::atof(kv["bw15_hz"].c_str()) : -1;
+        r.digClass = kv["dig_class"];
         r.keep = kv["keep"] == "1";
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";
@@ -486,6 +491,8 @@ std::vector<RecordingStore::FreqStat> RecordingStore::freqTable()
         s.lastMs = std::max(s.lastMs, r.startMs);
         if (r.keep) ++s.kept;
         if (r.vadFrac >= 0) { ++s.vadN; s.vadSum += r.vadFrac; }
+        if (r.bw6Hz >= 0) { ++s.bwN; s.bw6Sum += r.bw6Hz; }
+        if (!r.digClass.empty()) { ++s.digN; ++s.digClasses[r.digClass]; }
         if (r.hfRatio >= 0 && r.flatness >= 0 && r.steadyFrac >= 0)
         {
             ++s.featN;

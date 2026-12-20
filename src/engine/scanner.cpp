@@ -1,4 +1,5 @@
 #include "engine/scanner.h"
+#include "engine/digital.h"
 #include "engine/freq_registry.h"
 
 #include "sdr/rtl_sdr_source.h"
@@ -704,6 +705,10 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
 
         auto ch = std::make_shared<Channel>(nextId_++, cfg_, store_, fs_, centerHz_, f,
                                             blk->firstSample, startMs, &reg_, live_);
+        {
+            SpectralShape sh = measureShape(rel, p, iLo_, iHi_, binHz_);
+            ch->setShape(sh.bw6Hz, sh.bw15Hz);
+        }
         ch->push(blk);
         ch->noteActive(frameEnd, rel[p], sm[p]);
         active_.push_back({ch, (int)std::lround((f - centerHz_) / binHz_) + N_ / 2});

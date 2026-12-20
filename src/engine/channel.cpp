@@ -7,6 +7,7 @@
 #include "dsp/jfft.h"
 #include "engine/classifier.h"
 #include "engine/vad.h"
+#include "engine/digital.h"
 #include "util/log.h"
 
 #include <algorithm>
@@ -315,6 +316,15 @@ void Channel::finish()
     r.hfRatio = v.hfRatio;
     r.flatness = v.flatness;
     r.steadyFrac = v.steadyFrac;
+    if (bw6_.load() >= 0)
+    {
+        SpectralShape sh;
+        sh.bw6Hz = bw6_.load();
+        sh.bw15Hz = bw15_.load();
+        r.bw6Hz = sh.bw6Hz;
+        r.bw15Hz = sh.bw15Hz;
+        r.digClass = guessDigital(sh, v.steadyFrac, v.flatness, v.hfRatio, v.voice).cls;
+    }
     if (vad.valid)
     {
         r.vadFrac = vad.speechFrac;

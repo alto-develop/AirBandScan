@@ -55,6 +55,8 @@ public:
     double freqHz() const { return freqHz_; }
     int64_t startMs() const { return startMs_; }
     double relDb() const { return relDb_.load(); }
+    // shape of the signal in the scanner spectrum when the transmission opened
+    void setShape(double bw6Hz, double bw15Hz) { bw6_ = bw6Hz; bw15_ = bw15Hz; }
     double peakDb() const { return peakDb_; }
     float  audioLevel() const { return audioLevel_.load(); }
     size_t queued();
@@ -78,6 +80,7 @@ private:
 
     std::atomic<uint64_t> lastActive_;
     uint64_t firstActive_ = 0;
+    std::atomic<double> bw6_{-1.0}, bw15_{-1.0};
     std::atomic<double> relDb_{0.0};
     double peakDb_ = 0.0;
     double levelSum_ = 0.0;

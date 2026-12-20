@@ -41,7 +41,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"w\":" << (r.hasWav ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
       << ",\"hf\":" << fmt(r.hfRatio, 2) << ",\"fl\":" << fmt(r.flatness, 2) << ",\"sf\":" << fmt(r.steadyFrac, 2)
-      << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs
+      << ",\"dig\":" << jsonEscape(r.digClass) << ",\"bw\":" << fmt(r.bw6Hz >= 0 ? r.bw6Hz / 1000.0 : -1, 1) << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs
       << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
@@ -763,6 +763,13 @@ HttpResponse App::route(const HttpRequest& req)
             first = false;
             int n = s ? s->voice + s->doubtful + s->other : 0;
             double avg = n ? s->scoreSum / n : 0.0;
+            std::string digClass;
+            if (s && s->digN)
+            {
+                int best = 0;
+                for (auto& [k, c] : s->digClasses)
+                    if (c > best) { best = c; digClass = k; }
+            }
             std::string hint;
             if (!e || e->rule == "auto")
             {
@@ -782,7 +789,8 @@ HttpResponse App::route(const HttpRequest& req)
               << ",\"other\":" << (s ? s->other : 0) << ",\"dur\":" << (s ? s->durationMs : 0)
               << ",\"avg\":" << fmt(avg, 2) << ",\"hf\":" << fmt(s && s->featN ? s->hfSum / s->featN : -1, 2)
               << ",\"fl\":" << fmt(s && s->featN ? s->flatSum / s->featN : -1, 2) << ",\"vad\":" << fmt(s && s->vadN ? s->vadSum / s->vadN : -1, 2) << ",\"last\":" << (s ? s->lastMs : 0)
-              << ",\"kept\":" << (s ? s->kept : 0)
+              << ",\"kept\":" << (s ? s->kept : 0) << ",\"dig\":" << jsonEscape(digClass) << ",\"digN\":" << (s ? s->digN : 0)
+              << ",\"bw\":" << fmt(s && s->bwN ? s->bw6Sum / s->bwN / 1000.0 : -1, 1)
               << ",\"rule\":" << jsonEscape(e ? e->rule : "") << ",\"list\":" << jsonEscape(e ? e->list : "")
               << ",\"label\":" << jsonEscape(e ? e->label : "") << ",\"hint\":" << jsonEscape(hint) << '}';
         };

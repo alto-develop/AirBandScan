@@ -172,6 +172,22 @@ int main()
         again.load();
         CHECK(again.get(vNew, g) && !g.hasWav && g.hasMp3);
         CHECK(RecordingStore::peaksOf({}).size() == 220);
+        // digital class and widths survive a restart and reach the frequency table
+        RecordingInfo dg;
+        again.get(vNoMp3, dg);
+        dg.digClass = "12k5";
+        dg.bw6Hz = 9375;
+        dg.bw15Hz = 14000;
+        again.add(dg);
+        RecordingStore third;
+        third.setRoot(wd.string());
+        third.load();
+        RecordingInfo dg2;
+        CHECK(third.get(vNoMp3, dg2) && dg2.digClass == "12k5" && std::fabs(dg2.bw6Hz - 9375) < 1);
+        bool seen = false;
+        for (auto& fs2 : third.freqTable())
+            if (fs2.digN == 1 && fs2.digClasses.count("12k5") && fs2.bwN == 1) seen = true;
+        CHECK(seen);
         fs::remove_all(wd);
     }
 

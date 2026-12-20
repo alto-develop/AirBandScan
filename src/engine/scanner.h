@@ -62,6 +62,7 @@ public:
         std::vector<Window> windows;
         std::vector<bool> windowReady;
         std::vector<float> windowJam;   // noise shelf (dB) above the learned floor, per window (anti-jam)
+        uint64_t overloads = 0;         // front-end / ADC overload events reported by the device (SDRplay)
         double jamDb = 0;               // the same for the window being scanned
         std::vector<Live> live;
         uint64_t drops = 0;

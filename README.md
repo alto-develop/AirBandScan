@@ -315,13 +315,31 @@ use the To review queue to confirm or reject, then adjust before letting these f
 
 ## SDRplay gain (RSP1 and others)
 
-The SDRplay driver is the native SDRplay API, not SoapySDR. An RSP has two gain stages: the IF stage (IF gain reduction, *IFGR*, 20-59 dB, higher = less gain)
-and the LNA (*LNA state*, 0 = most gain, higher = attenuation; the number of states depends on the model and band). SoapySDR calls them IFGR and RFGR.
+**How the driver gets its parameters.** AirBandScan talks to the SDRplay API 3.x directly (not through SoapySDR). `gain_db`, `sdrplay_ifgr` and
+`sdrplay_lna_state` of the receiver are read from the configuration and written into the tuner gain structure of the API (`gRdB` and `LNAstate`),
+then applied with `sdrplay_api_Update`. AGC is off in manual gain. DC and IQ correction are on. The IF bandwidth follows the sample rate
+(1.536 MHz up to 2 MS/s, 5 MHz for 4 MS/s, 6, 7 or 8 MHz above).
 
-* `gain_db` alone drives only the IF stage: IFGR = 59 - gain_db, limited to 20..59, LNA state 0. So `gain_db = 40` means IFGR 20 and LNA state 0: **the most sensitive setting**, the one most likely to overload in a strong airband environment. `gain_db = -1` turns the AGC on.
-* `sdrplay_ifgr` (20-59) and `sdrplay_lna_state` (0-9) set a stage by hand, per receiver, for example
-  `device_serial = B0001P0006`, `sdrplay_ifgr = 40`, `sdrplay_lna_state = 2`. Setting either one switches the AGC off. -1 = take it from `gain_db`.
-* The program prints `[sdrplay] gain: IF reduction N dB, LNA state M` on start.
+There are **two gain stages**, and both work "backwards", as reductions:
+
+- **IF stage** (`gRdB`, 20..59 dB). `gain_db` drives only this one: `gRdB = 59 - gain_db`, limited to 20..59, so `gain_db = 39` or more is the
+  least reduction (IFGR 20) and `gain_db = 20` is IFGR 39. `sdrplay_ifgr` sets it directly.
+- **RF stage** (`LNAstate`, `sdrplay_lna_state`). 0 is no reduction (the most sensitive). The **RSP1 has states 0..3**, the RSP1A 0..9. The
+  driver cuts a larger value for an RSP1 to 3. `gain_db` never changes it.
+
+Therefore **changing `gain_db` between 20 and 40 only moves the IF stage; it cannot cure an overloaded front end.** If the recordings are in
+the noise at both values, the strong signals (FM broadcast 88–108 MHz, TV, a nearby transmitter) are most likely overloading the input before the
+IF stage: the RSP1 has no FM notch filter (the RSP1A has one). What helps is the RF stage and the antenna side:
+
+1. Set `sdrplay_lna_state = 1`, then 2, then 3, with `sdrplay_ifgr = 20..30`, and compare the noise shelf in Settings → Anti-jam and the number of
+   recordings that are not voice. Every step adds several dB of reduction before the first mixer; the weak signals lose that much, so stop at the
+   first step that clears the shelf.
+2. Watch the **overloads** counter of the receiver (Settings → Anti-jam, metric `airbandscan_sdr_overloads_total`). If it grows, the input is clipping:
+   raise the LNA state first, then the IF reduction. If it stays at 0 and the floor is still high, the noise comes from the antenna system.
+3. Put an FM band-stop filter (or a 118–137 MHz band-pass) in front of the splitter, and check that no receiver on the splitter feeds Bias-T into it
+   (a splitter without DC block loses 10–15 dB and passes the DC to the others).
+4. A lower sample rate (2–4 MS/s) lets the IF filter be narrower, so less out-of-band power reaches the ADC than at 8 MS/s with the 8 MHz filter.
+5. If the RSP1 is still 10 dB or more behind an RTL-SDR on the same antenna without the splitter, check the antenna cable and the SMA connector.
 
 ## HF through an upconverter, USB/LSB
 

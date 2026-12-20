@@ -769,6 +769,7 @@ Scanner::Status Scanner::status()
 {
     std::lock_guard<std::mutex> lk(snapMtx_);
     Status s = status_;
+    if (src_) s.overloads = src_->overloads();
     s.running = running_.load() && s.error.empty();
     return s;
 }

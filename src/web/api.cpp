@@ -655,6 +655,8 @@ HttpResponse App::route(const HttpRequest& req)
             for (float v : s.windowJam) mx = std::max(mx, v);
             o << "airbandscan_jam_db{receiver=\"" << esc(n) << "\"} " << fmt(mx, 1) << '\n';
         }
+        head("airbandscan_sdr_overloads_total", "counter", "Front-end / ADC overload events reported by the SDR (SDRplay).");
+        for (auto& [n, s] : all) o << "airbandscan_sdr_overloads_total{receiver=\"" << esc(n) << "\"} " << s.overloads << '\n';
         {
             int paused = 0;
             const int64_t t = nowMs;
@@ -996,7 +998,7 @@ HttpResponse App::route(const HttpRequest& req)
                 for (float v : s.windowJam) mx = std::max(mx, v);
                 if (!f1) o << ',';
                 f1 = false;
-                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"windows\":[";
+                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"overloads\":" << s.overloads << ",\"windows\":[";
                 for (size_t i = 0; i < s.windows.size() && i < s.windowJam.size(); ++i)
                     o << (i ? "," : "") << "{\"lo\":" << fmt(s.windows[i].lo / 1e6, 4) << ",\"hi\":" << fmt(s.windows[i].hi / 1e6, 4) << ",\"jam\":" << fmt(s.windowJam[i], 1) << '}';
                 o << "]}";

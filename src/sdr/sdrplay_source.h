@@ -38,6 +38,8 @@ public:
 
     // Called from the SDRplay stream callback.
     void handleRx(const short* xi, const short* xq, int nSamples);
+    void onOverload(bool detected);
+    uint64_t overloads() const override { return overloads_.load(); }
 
 private:
     void applyGain();
@@ -47,6 +49,7 @@ private:
     sdrplay_api_DeviceParamsT* params_ = nullptr;
 
     std::atomic<bool> running_{false};
+    std::atomic<uint64_t> overloads_{0};
     SdrSampleCb cb_;
 
     double centerFreq_ = 128.0e6;

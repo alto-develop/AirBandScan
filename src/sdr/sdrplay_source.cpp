@@ -70,6 +70,7 @@ sdrplay_api_Bw_MHzT bwForRate(double fsHz)
     if (fsHz <= 0.30e6) return sdrplay_api_BW_0_300;
     if (fsHz <= 0.60e6) return sdrplay_api_BW_0_600;
     if (fsHz <= 2.0e6)  return sdrplay_api_BW_1_536;
+    if (fsHz > 3.9e6 && fsHz <= 5.0e6) return sdrplay_api_BW_5_000; // 4 MS/s: the narrowest filter that still covers the band
     if (fsHz <= 6.0e6)  return sdrplay_api_BW_6_000;
     return sdrplay_api_BW_8_000;
 }
@@ -80,13 +81,31 @@ void streamACb(short* xi, short* xq, sdrplay_api_StreamCbParamsT*, unsigned int 
     static_cast<SdrplaySource*>(cbContext)->handleRx(xi, xq, (int)numSamples);
 }
 
-void eventCb(sdrplay_api_EventT, sdrplay_api_TunerSelectT, sdrplay_api_EventParamsT*, void*)
+void eventCb(sdrplay_api_EventT ev, sdrplay_api_TunerSelectT, sdrplay_api_EventParamsT* p, void* cbContext)
 {
+    if (ev == sdrplay_api_PowerOverloadChange && p && cbContext)
+        static_cast<SdrplaySource*>(cbContext)->onOverload(p->powerOverloadParams.powerOverloadChangeType ==
+                                                           sdrplay_api_Overload_Detected);
 }
 
 } // namespace
 
 SdrplaySource::SdrplaySource() = default;
+
+// The API wants every overload message acknowledged. An overload means the front end or the ADC is
+// clipping: lowering the IF gain does not help against it, the LNA state (RF reduction) does.
+void SdrplaySource::onOverload(bool detected)
+{
+    if (detected)
+    {
+        const uint64_t n = ++overloads_;
+        if (n == 1 || n % 200 == 0)
+            std::fprintf(stderr, "[sdrplay] overload #%llu: the input is too strong (raise sdrplay_lna_state, lower the gain)\n",
+                         (unsigned long long)n);
+    }
+    if (dev_)
+        sdrplay_api_Update(dev_->dev, sdrplay_api_Tuner_A, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None);
+}
 
 SdrplaySource::~SdrplaySource()
 {
@@ -298,8 +317,14 @@ void SdrplaySource::applyGain()
         int gr = gainDb_ >= 0.0 ? (int)std::lround(59.0 - gainDb_) : 40;
         if (ifgr_ >= 0) gr = ifgr_;
         g.gRdB = std::clamp(gr, (int)sdrplay_api_NORMAL_MIN_GR, 59);
-        g.LNAstate = (unsigned char)(lna_ >= 0 ? lna_ : 0);
-        std::fprintf(stderr, "[sdrplay] gain: IF reduction %d dB, LNA state %d (%s)\n", (int)g.gRdB, (int)g.LNAstate,
+        int lna = lna_ >= 0 ? lna_ : 0;
+        if (hwVer_ == SDRPLAY_RSP1_ID && lna > 3)
+        {
+            std::fprintf(stderr, "[sdrplay] RSP1 has LNA states 0..3, %d reduced to 3\n", lna);
+            lna = 3;
+        }
+        g.LNAstate = (unsigned char)lna;
+        std::fprintf(stderr, "[sdrplay] %s: gain: IF reduction %d dB, LNA state %d (%s)\n", hwName(hwVer_), (int)g.gRdB, (int)g.LNAstate,
                      manual ? "set by hand" : "from gain_db");
     }
 }

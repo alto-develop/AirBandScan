@@ -105,7 +105,7 @@ int main(int argc, char** argv)
     app.store.cleanup(app.cfg.retentionDays, gbToBytes(app.cfg.maxStorageGb));
     app.setStoreRoots(app.cfg);
     app.applyLists(app.cfg);
-    app.store.setAddListener([&app](const RecordingInfo& r) { app.telegram.onRecording(r); });
+    app.store.setAddListener([&app](const RecordingInfo& r) { app.telegram.onRecording(r); app.quarantine.onRecording(r, app.registry); });
     app.refreshReceivers(app.cfg);
 
     if (!app.http.start(app.cfg.httpBind, app.cfg.httpPort,

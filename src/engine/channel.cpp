@@ -316,6 +316,7 @@ void Channel::finish()
     r.hfRatio = v.hfRatio;
     r.flatness = v.flatness;
     r.steadyFrac = v.steadyFrac;
+    r.jamDb = jam_.load();
     if (bw6_.load() >= 0)
     {
         SpectralShape sh;

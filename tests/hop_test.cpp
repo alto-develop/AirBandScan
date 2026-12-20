@@ -11,6 +11,7 @@
 #include <thread>
 
 std::vector<SimSignal> SimSource::signals;
+double SimSource::jamFromSec = 0, SimSource::jamFactor = 1;
 
 static int shapeMissing = 0;
 

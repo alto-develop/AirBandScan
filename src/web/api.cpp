@@ -113,6 +113,7 @@ void App::applyLists(const Config& c)
     registry.setDir(c.listsDir);
     registry.setActive(c.activeLists);
     telegram.configure(c);
+    quarantine.configure(c);
     icecast.configure(c);
     exporter.configure(c);
     adsb.configure(c);
@@ -153,6 +154,7 @@ void App::refreshReceivers(const Config& c)
             keep->name = n;
             keep->sc = std::make_unique<Scanner>(a.store, a.registry);
             keep->sc->setLiveSink(&a.icecast);
+            keep->sc->setQuarantine(&a.quarantine);
         }
         next.push_back(std::move(keep));
     }
@@ -646,6 +648,20 @@ HttpResponse App::route(const HttpRequest& req)
                                   std::chrono::system_clock::now().time_since_epoch()).count();
         head("airbandscan_receiver_up", "gauge", "1 while the receiver is scanning.");
         for (auto& [n, s] : all) o << "airbandscan_receiver_up{receiver=\"" << esc(n) << "\",device=\"" << esc(s.device) << "\"} " << (s.running ? 1 : 0) << '\n';
+        head("airbandscan_jam_db", "gauge", "Noise shelf above the learned floor while scanning (anti-jam), worst window.");
+        for (auto& [n, s] : all)
+        {
+            float mx = 0;
+            for (float v : s.windowJam) mx = std::max(mx, v);
+            o << "airbandscan_jam_db{receiver=\"" << esc(n) << "\"} " << fmt(mx, 1) << '\n';
+        }
+        {
+            int paused = 0;
+            const int64_t t = nowMs;
+            for (auto& e : quarantine.list()) paused += e.untilMs > t;
+            head("airbandscan_quarantined_frequencies", "gauge", "Frequencies silenced by the quarantine now.");
+            o << "airbandscan_quarantined_frequencies " << paused << '\n';
+        }
         head("airbandscan_receiver_sample_rate_hz", "gauge", "Sample rate of the running receiver.");
         for (auto& [n, s] : all) o << "airbandscan_receiver_sample_rate_hz{receiver=\"" << esc(n) << "\"} " << fmt(s.running ? s.fs : 0, 0) << '\n';
         head("airbandscan_receiver_uptime_seconds", "gauge", "Seconds since the receiver was started.");
@@ -961,6 +977,51 @@ HttpResponse App::route(const HttpRequest& req)
         cfg.telegramTargets.erase(it, cfg.telegramTargets.end());
         if (!cfg.save(cfgPath)) logWrite("[api] cannot save %s", cfgPath.c_str());
         telegram.configure(cfg);
+        return HttpResponse::json("{\"ok\":1}");
+    }
+
+    // ---- anti-jam ----
+    if (p == "/api/antijam")
+    {
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        std::ostringstream o;
+        o << "{\"quarantine\":" << (quarantine.enabled() ? 1 : 0) << ",\"receivers\":[";
+        {
+            std::lock_guard<std::mutex> lk(rxMtx);
+            bool f1 = true;
+            for (auto& r : rxs)
+            {
+                Scanner::Status s = r->sc->status();
+                float mx = 0;
+                for (float v : s.windowJam) mx = std::max(mx, v);
+                if (!f1) o << ',';
+                f1 = false;
+                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"windows\":[";
+                for (size_t i = 0; i < s.windows.size() && i < s.windowJam.size(); ++i)
+                    o << (i ? "," : "") << "{\"lo\":" << fmt(s.windows[i].lo / 1e6, 4) << ",\"hi\":" << fmt(s.windows[i].hi / 1e6, 4) << ",\"jam\":" << fmt(s.windowJam[i], 1) << '}';
+                o << "]}";
+            }
+        }
+        o << "],\"entries\":[";
+        bool f2 = true;
+        for (auto& e : quarantine.list())
+        {
+            if (!f2) o << ',';
+            f2 = false;
+            o << "{\"mhz\":" << fmt(e.freqHz / 1e6, 4) << ",\"strikes\":" << e.strikes << ",\"level\":" << e.level
+              << ",\"left\":" << (e.untilMs > now ? (e.untilMs - now) / 1000 : 0) << ",\"hits\":" << e.skipped << '}';
+        }
+        o << "]}";
+        return HttpResponse::json(o.str());
+    }
+    if (p == "/api/antijam/release" && post)
+    {
+        const bool ok = quarantine.release(std::atof(req.q("mhz", "0").c_str()) * 1e6);
+        return HttpResponse::json(std::string("{\"ok\":") + (ok ? "1" : "0") + "}");
+    }
+    if (p == "/api/antijam/clear" && post)
+    {
+        quarantine.clear();
         return HttpResponse::json("{\"ok\":1}");
     }
 

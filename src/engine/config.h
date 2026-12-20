@@ -73,6 +73,13 @@ struct Config
     bool   mp3Auto = true;   // encode an MP3 next to each voice WAV
     int    mp3Bitrate = 32;  // kbps (8 kHz mono -> MPEG-2.5)
     std::string wavPolicy = "keep"; // keep | mp3_only: drop the WAV of voice recordings once the MP3 exists
+    // ---- anti-jam (see engine/quarantine.h and the README) ----
+    bool   antijamAdapt = false;    // per receiver: subtract a raised noise shelf from the detection level
+    double antijamMaxDb = 15.0;     // largest compensation
+    bool   quarantine = false;      // global: silence frequencies that keep producing steady non-voice signals
+    int    quarantineStrikes = 3;   // such recordings in a row before the frequency is silenced
+    int    quarantineMinutes = 30;  // first pause, doubled after every repeat
+    int    quarantineMaxMinutes = 480;
     int    wavDays = 0;      // with keep: drop the WAV of voice recordings older than this many days (0 = never)
     // ---- Telegram notifications (global) ----
     bool        telegramEnabled = false;

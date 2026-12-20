@@ -167,6 +167,12 @@ std::map<std::string, std::string> Config::toMap() const
     m["adsb_interval_s"] = std::to_string(adsbIntervalS);
     m["wav_policy"] = wavPolicy;
     m["wav_days"] = std::to_string(wavDays);
+    m["antijam_adapt"] = antijamAdapt ? "1" : "0";
+    m["antijam_max_db"] = num(antijamMaxDb, 1);
+    m["quarantine"] = quarantine ? "1" : "0";
+    m["quarantine_strikes"] = std::to_string(quarantineStrikes);
+    m["quarantine_minutes"] = std::to_string(quarantineMinutes);
+    m["quarantine_max_minutes"] = std::to_string(quarantineMaxMinutes);
     m["retention_days"] = std::to_string(retentionDays);
     m["max_storage_gb"] = num(maxStorageGb, 3);
     m["run_mode"] = runMode;
@@ -346,6 +352,12 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             if (v != "keep" && v != "mp3_only") { err = "wav_policy: expected keep or mp3_only"; return false; }
             c.wavPolicy = v;
         }
+        else if (key == "antijam_adapt") c.antijamAdapt = toBool(v);
+        else if (key == "antijam_max_db") { if (!needNum(3, 40)) return false; c.antijamMaxDb = d; }
+        else if (key == "quarantine") c.quarantine = toBool(v);
+        else if (key == "quarantine_strikes") { if (!needNum(2, 50)) return false; c.quarantineStrikes = (int)d; }
+        else if (key == "quarantine_minutes") { if (!needNum(1, 1440)) return false; c.quarantineMinutes = (int)d; }
+        else if (key == "quarantine_max_minutes") { if (!needNum(1, 10080)) return false; c.quarantineMaxMinutes = (int)d; }
         else if (key == "wav_days") { if (!needNum(0, 3650)) return false; c.wavDays = (int)d; }
         else if (key == "retention_days") { if (!needNum(0, 3650)) return false; c.retentionDays = (int)d; }
         else if (key == "max_storage_gb") { if (!needNum(0, 1000000)) return false; c.maxStorageGb = d; }
@@ -390,7 +402,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

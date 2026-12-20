@@ -1,6 +1,7 @@
 #include "engine/scanner.h"
 #include "engine/digital.h"
 #include "engine/freq_registry.h"
+#include "engine/quarantine.h"
 
 #include "sdr/rtl_sdr_source.h"
 #include "sdr/rtl_tcp_source.h"
@@ -290,6 +291,7 @@ bool Scanner::start(const Config& cfg, std::string& err)
         status_.binHz = binHz_;
         status_.windows = windows_;
         status_.windowReady.assign(windows_.size(), false);
+        status_.windowJam.assign(windows_.size(), 0.f);
         status_.startedMs = nowMs();
         spec_ = Spectrum{};
         hist_.assign(windows_.size(), History{});
@@ -586,6 +588,37 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
     std::vector<float> rel(N_);
     for (int i = 0; i < N_; ++i) rel[i] = sm[i] - W.noise[i];
 
+    // ---- Anti-jam: how far has the noise floor risen above the learned one? ----
+    // The median of the level above the learned floor over a block of bins (~100 kHz, much wider than a
+    // channel) is the "shelf" that a strong neighbour lifts; real signals are too narrow to move it.
+    // With antijam_adapt the shelf is subtracted from the detection level, so it makes no fake calls.
+    {
+        const int B = std::max(32, (int)std::lround(100000.0 / binHz_));
+        const int span = iHi_ - iLo_ + 1;
+        const int nb = std::max(1, span / B);   // the last block takes the remainder
+        if ((int)W.comp.size() != nb) W.comp.assign(nb, 0.f);
+        std::vector<float> tmp;
+        float worst = 0;
+        for (int b = 0; b < nb; ++b)
+        {
+            const int lo = iLo_ + b * B, hi = b == nb - 1 ? iHi_ + 1 : lo + B;
+            tmp.assign(rel.begin() + lo, rel.begin() + hi);
+            std::nth_element(tmp.begin(), tmp.begin() + tmp.size() / 2, tmp.end());
+            const float raw = std::max(0.f, tmp[tmp.size() / 2] - 0.5f);
+            W.comp[b] += (raw > W.comp[b] ? 0.3f : 0.03f) * (raw - W.comp[b]);
+            worst = std::max(worst, W.comp[b]);
+            if (cfg_.antijamAdapt && W.comp[b] > 0.f)
+            {
+                const float c = (float)std::min<double>(W.comp[b], cfg_.antijamMaxDb);
+                for (int i = lo; i < hi; ++i) rel[i] -= c;
+            }
+        }
+        W.jam = worst;
+        std::lock_guard<std::mutex> lk(snapMtx_);
+        status_.jamDb = worst;
+        if (cur_ < (int)status_.windowJam.size()) status_.windowJam[cur_] = worst;
+    }
+
     auto peakAround = [&](int c, int& at) {
         float best = -1e9f;
         for (int k = std::max(iLo_, c - g_); k <= std::min(iHi_, c + g_); ++k)
@@ -654,7 +687,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         // SSB is not on the airband raster: snap to 100 Hz (the dial is worked out below).
         const double snap = (cfg_.modulation == "usb" || cfg_.modulation == "lsb") ? 100.0 : cfg_.channelStepHz;
         if (snap > 0) f = std::round(f / snap) * snap;
-        if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f)) continue;
+        if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f) || (quar_ && quar_->blocked(f))) continue;
         {
             FreqEntry fe;
             const bool hit = reg_.find(f, fe);
@@ -708,6 +741,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         {
             SpectralShape sh = measureShape(rel, p, iLo_, iHi_, binHz_);
             ch->setShape(sh.bw6Hz, sh.bw15Hz);
+            ch->setJam(W.jam);
         }
         ch->push(blk);
         ch->noteActive(frameEnd, rel[p], sm[p]);

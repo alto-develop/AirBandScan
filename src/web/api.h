@@ -3,6 +3,7 @@
 
 #include "engine/config.h"
 #include "engine/freq_registry.h"
+#include "engine/quarantine.h"
 #include "adsb/adsb.h"
 #include "export/exporter.h"
 #include "notify/icecast.h"
@@ -25,6 +26,7 @@ struct App
     std::string cfgPath = "airband.conf";
     RecordingStore store;
     FreqRegistry registry;
+    Quarantine quarantine;
     TelegramNotifier telegram{store, registry};
     IcecastStreamer icecast{registry};
     ExportManager exporter{store, registry, telegram};

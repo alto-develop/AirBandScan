@@ -33,6 +33,7 @@
 
 class FreqRegistry;
 class LiveAudioSink;
+class Quarantine;
 
 class Scanner
 {
@@ -60,6 +61,8 @@ public:
         int windowIdx = 0;
         std::vector<Window> windows;
         std::vector<bool> windowReady;
+        std::vector<float> windowJam;   // noise shelf (dB) above the learned floor, per window (anti-jam)
+        double jamDb = 0;               // the same for the window being scanned
         std::vector<Live> live;
         uint64_t drops = 0;
         uint64_t detections = 0;
@@ -88,6 +91,7 @@ public:
 
     Scanner(RecordingStore& store, FreqRegistry& reg) : store_(store), reg_(reg) {}
     void setLiveSink(LiveAudioSink* s) { live_ = s; }
+    void setQuarantine(Quarantine* q) { quar_ = q; }
     ~Scanner() { stop(); }
 
     bool start(const Config& cfg, std::string& err);
@@ -121,6 +125,9 @@ private:
         // Long-term waterfall (one row per second while dwelling here).
         std::vector<float> histMax;
         int histN = 0;
+        // anti-jam: shelf of the noise floor per block of bins (smoothed), and the largest of them
+        std::vector<float> comp;
+        float jam = 0;
     };
 
     struct Active
@@ -141,6 +148,7 @@ private:
     RecordingStore& store_;
     FreqRegistry& reg_;
     LiveAudioSink* live_ = nullptr;
+    Quarantine* quar_ = nullptr;
     Config cfg_;
     std::unique_ptr<SdrSource> src_;
     std::thread thread_;

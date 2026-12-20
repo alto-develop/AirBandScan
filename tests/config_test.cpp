@@ -26,6 +26,10 @@ int main()
         CHECK(!h.fromMap({{"modulation", "ssb"}}, e));
         CHECK(h.fromMap({{"wav_policy", "mp3_only"}, {"wav_days", "7"}}, e) && h.wavPolicy == "mp3_only" && h.wavDays == 7);
         CHECK(!h.fromMap({{"wav_policy", "delete"}}, e));
+        CHECK(h.fromMap({{"antijam_adapt", "1"}, {"antijam_max_db", "12"}, {"quarantine", "1"}, {"quarantine_strikes", "4"}}, e) &&
+              h.antijamAdapt && h.antijamMaxDb == 12 && h.quarantine && h.quarantineStrikes == 4 && h.toMap().at("quarantine") == "1");
+        CHECK(!h.fromMap({{"quarantine_strikes", "1"}}, e));
+        CHECK(Config::isGlobalKey("quarantine") && !Config::isGlobalKey("antijam_adapt"));
         CHECK(h.fromMap({{"sdrplay_ifgr", "40"}, {"sdrplay_lna_state", "2"}}, e) && h.sdrplayIfgr == 40 && h.sdrplayLna == 2);
         CHECK(!h.fromMap({{"sdrplay_ifgr", "70"}}, e));
         CHECK(!h.fromMap({{"sdrplay_lna_state", "12"}}, e));

@@ -430,6 +430,33 @@ longest distance seen in each 10° of bearing since midnight) and the metrics `a
 
 Keys: `adsb_enabled`, `adsb_source`, `adsb_lat`, `adsb_lon`, `adsb_interval_s` (default 2). Aircraft not heard for 60 s are dropped. Test: `ninja -C build adsb_test && ./build/adsb_test`.
 
+## Anti-jam (a strong neighbour, fake calls)
+
+A strong transmitter close to the antenna (or in another band) overloads the receiver, lifts the noise floor and produces fake calls and
+long steady "signals". Three steps, from harmless to active; only the first one is always on.
+
+1. **Measurement.** Per receiver and window the *noise shelf* is measured: the median level above the learned floor over blocks of about 100 kHz
+   (real signals are too narrow to move it). It is shown in Settings → Anti-jam, in the metric `airbandscan_jam_db{receiver}`, and stored in
+   every recording (`jam_db` in the `.meta` file) so that recordings made under jamming can be told apart later.
+2. **Adapt** (`antijam_adapt = 1`, per receiver, default off). The shelf, up to `antijam_max_db` (default 15), is subtracted from the detection
+   level, so a lifted floor does not open channels while real calls (which stick out above the shelf) are still found. The learned floor catches up
+   with the new level, so the compensation fades by itself. If the shelf is larger than the limit, lower the gain of that receiver
+   (`gain_db`, or `sdrplay_ifgr`).
+3. **Silence steady signals** (`quarantine = 1`, global, default off). A frequency that gives `quarantine_strikes` (default 3) steady non-voice
+   recordings in a row is not opened for `quarantine_minutes` (default 30); the pause doubles at every repeat up to `quarantine_max_minutes`.
+   Voice, doubtful and Keep recordings clear it, and frequencies with the list rule `voice` are never silenced. Nothing is written to the lists,
+   nothing is deleted, a restart starts clean. The pending and active pauses can be released in Settings → Anti-jam.
+
+```
+antijam_adapt = 1
+antijam_max_db = 15
+quarantine = 1
+quarantine_strikes = 3
+quarantine_minutes = 30
+```
+
+Test: `ninja -C build antijam_test && ./build/antijam_test`.
+
 ## Export archives (per list, to disk and Telegram)
 
 `[export NAME]` sections (or Settings → Export, saved at once) collect recordings into ZIP archives on a schedule. Every profile exports what appeared since its

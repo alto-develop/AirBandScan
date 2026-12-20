@@ -108,6 +108,7 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     f << "rx=" << r.rx << "\n";
     f << "hf_ratio=" << r.hfRatio << "\nflatness=" << r.flatness << "\nsteady_frac=" << r.steadyFrac << "\n";
     if (r.bw6Hz >= 0) f << "bw6_hz=" << r.bw6Hz << "\nbw15_hz=" << r.bw15Hz << "\n";
+    if (r.jamDb >= 0) f << "jam_db=" << r.jamDb << "\n";
     if (!r.digClass.empty()) f << "dig_class=" << r.digClass << "\n";
     if (r.vadFrac >= 0)
         f << "vad_frac=" << r.vadFrac << "\nvad_lead_ms=" << r.vadLeadMs << "\nvad_tail_ms=" << r.vadTailMs
@@ -167,6 +168,7 @@ void RecordingStore::load()
         r.bw6Hz = kv.count("bw6_hz") ? std::atof(kv["bw6_hz"].c_str()) : -1;
         r.bw15Hz = kv.count("bw15_hz") ? std::atof(kv["bw15_hz"].c_str()) : -1;
         r.digClass = kv["dig_class"];
+        r.jamDb = kv.count("jam_db") ? std::atof(kv["jam_db"].c_str()) : -1;
         r.keep = kv["keep"] == "1";
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";

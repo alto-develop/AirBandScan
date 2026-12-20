@@ -9,6 +9,7 @@
 #include <thread>
 
 std::vector<SimSignal> SimSource::signals;
+double SimSource::jamFromSec = 0, SimSource::jamFactor = 1;
 
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (0)

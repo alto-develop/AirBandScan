@@ -42,6 +42,7 @@ struct RecordingInfo
     double  bw6Hz = -1, bw15Hz = -1;           // occupied bandwidth in the scanner spectrum (digital.h)
     std::string digClass;                      // "", narrow, 12k5, 25k, wide: a guess, see digital.h
     double  hfRatio = -1, flatness = -1, steadyFrac = -1; // classifier features, see classifier.h
+    double  jamDb = -1;       // noise shelf above the learned floor while recording (anti-jam); -1 = not measured
     std::string rx;           // receiver that recorded it
     std::string label;        // name of the frequency from the lists at record time
     bool    doubtful = false; // not voice, but close: waits in the review queue

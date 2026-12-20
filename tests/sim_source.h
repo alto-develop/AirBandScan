@@ -17,6 +17,7 @@ class SimSource : public SdrSource
 {
 public:
     static std::vector<SimSignal> signals;
+    static double jamFromSec, jamFactor; // from this time the noise amplitude is multiplied by jamFactor (a strong neighbour lifts the floor)
 
     std::vector<SdrDeviceInfo> listDevices() override { return {{0, "sim", "0"}}; }
     void setCenterFreq(double hz) override { center_ = hz; }
@@ -45,7 +46,8 @@ public:
                 for (int i = 0; i < B; ++i)
                 {
                     double t = (double)(n + i) / fs_;
-                    double re = (uni() + uni() + uni() - 1.5) * 0.03, im = (uni() + uni() + uni() - 1.5) * 0.03;
+                    const double na = (jamFactor > 1 && t >= jamFromSec) ? 0.03 * jamFactor : 0.03;
+                    double re = (uni() + uni() + uni() - 1.5) * na, im = (uni() + uni() + uni() - 1.5) * na;
                     for (auto& s : signals)
                     {
                         if (t < s.startSec || t > s.startSec + s.durSec || std::fabs(s.freqHz - c) > fs_ * 0.45) continue;

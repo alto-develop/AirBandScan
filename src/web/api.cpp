@@ -41,7 +41,7 @@ std::string recJson(const RecordingInfo& r)
       << ",\"md\":" << fmt(r.modDepth, 3) << ",\"r\":" << jsonEscape(r.reason)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"w\":" << (r.hasWav ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
       << ",\"hf\":" << fmt(r.hfRatio, 2) << ",\"fl\":" << fmt(r.flatness, 2) << ",\"sf\":" << fmt(r.steadyFrac, 2)
-      << ",\"dig\":" << jsonEscape(r.digClass) << ",\"bw\":" << fmt(r.bw6Hz >= 0 ? r.bw6Hz / 1000.0 : -1, 1) << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs
+      << ",\"dig\":" << jsonEscape(r.digClass) << ",\"bw\":" << fmt(r.bw6Hz >= 0 ? r.bw6Hz / 1000.0 : -1, 1) << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs << ",\"snr\":" << fmt(r.snrDb, 1)
       << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
     return o.str();
 }
@@ -657,7 +657,10 @@ HttpResponse App::route(const HttpRequest& req)
         }
         head("airbandscan_antijam_gain_level", "gauge", "Steps the anti-jam gain guard has taken the gain down (0 = configured gain).");
         for (auto& [n, s] : all) o << "airbandscan_antijam_gain_level{receiver=\"" << esc(n) << "\"} " << s.gainLevel << '\n';
-        head("airbandscan_sdr_overloads_total", "counter", "Front-end / ADC overload events reported by the SDR (SDRplay).");
+        head("airbandscan_sdr_clip_ratio", "gauge", "Share of samples at the converter limits (RTL-SDR; smoothed). Above about 0.002 the input is overloaded.");
+        for (auto& [n, s] : all)
+            if (s.clipRatio >= 0) o << "airbandscan_sdr_clip_ratio{receiver=\"" << esc(n) << "\"} " << fmt(s.clipRatio, 5) << '\n';
+        head("airbandscan_sdr_overloads_total", "counter", "Overload events: SDRplay reports, or RTL-SDR blocks with 0.2 % clipped samples.");
         for (auto& [n, s] : all) o << "airbandscan_sdr_overloads_total{receiver=\"" << esc(n) << "\"} " << s.overloads << '\n';
         {
             int paused = 0;
@@ -687,6 +690,8 @@ HttpResponse App::route(const HttpRequest& req)
             o << "airbandscan_recordings{receiver=\"" << esc(rx) << "\",class=\"doubtful\"} " << c.doubtful << '\n';
             o << "airbandscan_recordings{receiver=\"" << esc(rx) << "\",class=\"other\"} " << c.other << '\n';
         }
+        head("airbandscan_speech_snr_db", "gauge", "Mean speech SNR (dB) of the voice recordings of the last hour, per receiver.");
+        for (auto& [rx, e] : store.snrByReceiver(nowMs - 3600000LL)) o << "airbandscan_speech_snr_db{receiver=\"" << esc(rx) << "\"} " << fmt(e.first, 1) << '\n';
         head("airbandscan_recordings_added_total", "counter", "Recordings saved since the program started, by class.");
         for (auto& [rx, c] : by)
         {
@@ -1000,7 +1005,7 @@ HttpResponse App::route(const HttpRequest& req)
                 for (float v : s.windowJam) mx = std::max(mx, v);
                 if (!f1) o << ',';
                 f1 = false;
-                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"overloads\":" << s.overloads << ",\"gainLevel\":" << s.gainLevel << ",\"gainText\":" << jsonEscape(s.gainText) << ",\"windows\":[";
+                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"overloads\":" << s.overloads << ",\"clip\":" << fmt(s.clipRatio * 100.0, 3) << ",\"gainLevel\":" << s.gainLevel << ",\"gainText\":" << jsonEscape(s.gainText) << ",\"windows\":[";
                 for (size_t i = 0; i < s.windows.size() && i < s.windowJam.size(); ++i)
                     o << (i ? "," : "") << "{\"lo\":" << fmt(s.windows[i].lo / 1e6, 4) << ",\"hi\":" << fmt(s.windows[i].hi / 1e6, 4) << ",\"jam\":" << fmt(s.windowJam[i], 1) << '}';
                 o << "]}";

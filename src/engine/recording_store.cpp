@@ -112,7 +112,7 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     if (!r.digClass.empty()) f << "dig_class=" << r.digClass << "\n";
     if (r.vadFrac >= 0)
         f << "vad_frac=" << r.vadFrac << "\nvad_lead_ms=" << r.vadLeadMs << "\nvad_tail_ms=" << r.vadTailMs
-          << "\nvad_pause_ms=" << r.vadPauseMs << "\nvad_engine=" << r.vadEngine << "\n";
+          << "\nvad_pause_ms=" << r.vadPauseMs << (r.snrDb >= 0 ? "\nsnr_db=" + std::to_string(r.snrDb) : std::string()) << "\nvad_engine=" << r.vadEngine << "\n";
     { std::string l = r.label; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; f << "label=" << l << "\n"; }
     return (bool)f;
 }
@@ -164,6 +164,7 @@ void RecordingStore::load()
         r.vadLeadMs = kv.count("vad_lead_ms") ? std::atoi(kv["vad_lead_ms"].c_str()) : 0;
         r.vadTailMs = kv.count("vad_tail_ms") ? std::atoi(kv["vad_tail_ms"].c_str()) : 0;
         r.vadPauseMs = kv.count("vad_pause_ms") ? std::atoi(kv["vad_pause_ms"].c_str()) : 0;
+        r.snrDb = kv.count("snr_db") ? std::atof(kv["snr_db"].c_str()) : -1;
         r.vadEngine = kv["vad_engine"];
         r.bw6Hz = kv.count("bw6_hz") ? std::atof(kv["bw6_hz"].c_str()) : -1;
         r.bw15Hz = kv.count("bw15_hz") ? std::atof(kv["bw15_hz"].c_str()) : -1;
@@ -526,6 +527,21 @@ std::map<std::string, RecordingStore::RxCounts> RecordingStore::byReceiver()
         c.addedDoubtful = a[1];
         c.addedOther = a[2];
     }
+    return m;
+}
+
+std::map<std::string, std::pair<double, int>> RecordingStore::snrByReceiver(int64_t sinceMs)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    std::map<std::string, std::pair<double, int>> m;
+    for (auto& r : items_)
+        if (r.voice && r.snrDb >= 0 && r.startMs >= sinceMs)
+        {
+            auto& e = m[r.rx];
+            e.first += r.snrDb;
+            ++e.second;
+        }
+    for (auto& [rx, e] : m) e.first /= e.second;
     return m;
 }
 

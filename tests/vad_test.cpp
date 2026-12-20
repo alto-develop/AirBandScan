@@ -55,6 +55,8 @@ int main()
     CHECK(r.leadMs > 1200 && r.leadMs < 1700);
     CHECK(r.tailMs > 1200 && r.tailMs < 1800);
     CHECK(r.longestPauseMs > 1500 && r.longestPauseMs < 2600);
+    std::printf("speech SNR %.1f dB\n", r.snrDb);
+    CHECK(r.snrDb > 15 && r.snrDb < 60);   // loud speech over a 0.01 noise floor
 
     // white noise only: nothing stands out
     std::vector<float> n(8 * kRate, 0.f);
@@ -62,6 +64,7 @@ int main()
     VadResult rn = v->analyse(n, std::vector<float>(n.size(), 1.0f));
     std::printf("noise : frac=%.2f\n", rn.speechFrac);
     CHECK(rn.valid && rn.speechFrac < 0.05);
+    CHECK(rn.snrDb < 0);                    // no speech: no SNR
 
     // held tone: constant level, nothing stands out
     std::vector<float> t(10 * kRate);

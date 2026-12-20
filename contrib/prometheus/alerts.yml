@@ -1,0 +1,80 @@
+# Alert rules for AirBandScan. Add to prometheus.yml:
+#   rule_files: [ "alerts.yml" ]
+# and send them to Telegram with Alertmanager (a telegram_configs receiver), or just watch them in Prometheus / Grafana.
+groups:
+  - name: airbandscan
+    rules:
+      - alert: ReceiverDown
+        expr: airbandscan_receiver_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Receiver {{ $labels.receiver }} is not scanning"
+
+      - alert: ScannerDown
+        expr: up{job="airbandscan"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "AirBandScan does not answer /metrics"
+
+      - alert: DroppedBlocks
+        expr: increase(airbandscan_receiver_dropped_blocks_total[5m]) > 1000
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.receiver }} drops sample blocks (the CPU or the USB bus cannot keep up)"
+
+      - alert: InputOverloaded
+        expr: rate(airbandscan_sdr_overloads_total[5m]) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.receiver }}: the input is overloaded (lower the gain, raise sdrplay_lna_state, check the amplifiers)"
+
+      - alert: NoiseShelfHigh
+        expr: airbandscan_jam_db > 8
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.receiver }}: the noise floor is {{ $value }} dB above normal (jamming or a nearby strong signal)"
+
+      - alert: GainGuardActive
+        expr: airbandscan_antijam_gain_level > 0
+        for: 30m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.receiver }}: the anti-jam guard keeps the gain lowered"
+
+      - alert: SpeechSnrDropped
+        expr: airbandscan_speech_snr_db < (avg_over_time(airbandscan_speech_snr_db[24h]) - 6)
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.receiver }}: speech SNR is more than 6 dB below its daily mean (antenna, cable, gain or jamming)"
+
+      - alert: NoVoiceRecordings
+        expr: sum(increase(airbandscan_recordings_added_total{class="voice"}[3h])) == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "No voice recordings for 3 hours"
+
+      - alert: DiskAlmostFull
+        expr: airbandscan_storage_bytes > 0.9 * 20 * 1024 * 1024 * 1024   # change 20 to your max_storage_gb
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The recordings take more than 90 % of the storage limit"
+
+      - alert: TelegramFailing
+        expr: increase(airbandscan_telegram_failed_total[30m]) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: "Telegram sends fail (network, proxy or token)"
+
+      - alert: ExportFailing
+        expr: increase(airbandscan_export_failures_total[1h]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Export profile {{ $labels.profile }} failed"

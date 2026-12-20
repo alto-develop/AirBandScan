@@ -86,6 +86,20 @@ public:
             else
                 ++run;
         }
+        // Speech-to-noise: mean power of the speech frames against the mean power of the carrier-up frames
+        // without speech (pauses, lead, tail). The audio is normalised by the carrier, so on AM the pauses hold
+        // the noise of the channel and the ratio tells how clearly the speech stands out.
+        {
+            double ps = 0, pn = 0;
+            int ns = 0, nn = 0;
+            for (int f = 0; f < frames; ++f)
+            {
+                if (act[f]) { ps += std::pow(10.0, db[f] / 10.0); ++ns; }
+                else if (up[f]) { pn += std::pow(10.0, db[f] / 10.0); ++nn; }
+            }
+            if (ns >= 5 && nn >= 5 && pn > 0 && ps > 0)
+                r.snrDb = std::clamp(10.0 * std::log10((ps / ns) / (pn / nn)), 0.0, 60.0);
+        }
         r.valid = true;
         r.engine = "builtin";
         r.speechFrac = (double)count / (double)upDb.size();

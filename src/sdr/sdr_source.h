@@ -48,6 +48,8 @@ public:
     virtual void setDcBlock(bool on) { (void)on; }
     // Number of front-end / ADC overload events reported by the device since start (0 if the driver cannot tell).
     virtual uint64_t overloads() const { return 0; }
+    // Share of samples at the converter limits (smoothed, 0..1); -1 if the driver cannot tell.
+    virtual double clipRatio() const { return -1.0; }
     // Network/URI address (PlutoSDR: "ip:192.168.2.1"). No-op elsewhere.
     virtual void setAddress(const std::string& addr) { (void)addr; }
     // Samples to discard after a retune: driver buffers (network sources need longer).

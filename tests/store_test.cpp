@@ -176,6 +176,8 @@ int main()
         RecordingInfo dg;
         again.get(vNoMp3, dg);
         dg.digClass = "12k5";
+        dg.snrDb = 17.5;
+        dg.vadFrac = 0.5;
         dg.bw6Hz = 9375;
         dg.bw15Hz = 14000;
         again.add(dg);
@@ -183,7 +185,7 @@ int main()
         third.setRoot(wd.string());
         third.load();
         RecordingInfo dg2;
-        CHECK(third.get(vNoMp3, dg2) && dg2.digClass == "12k5" && std::fabs(dg2.bw6Hz - 9375) < 1);
+        CHECK(third.get(vNoMp3, dg2) && dg2.digClass == "12k5" && std::fabs(dg2.bw6Hz - 9375) < 1 && std::fabs(dg2.snrDb - 17.5) < 0.01);
         bool seen = false;
         for (auto& fs2 : third.freqTable())
             if (fs2.digN == 1 && fs2.digClasses.count("12k5") && fs2.bwN == 1) seen = true;

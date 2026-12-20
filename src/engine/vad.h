@@ -21,6 +21,7 @@ struct VadResult
     int    leadMs = 0;        // silence before the first speech (from the start of the recording)
     int    tailMs = 0;        // silence after the last speech
     int    longestPauseMs = 0;// longest gap between speech
+    double snrDb = -1.0;      // speech power against the carrier-up pauses (dB); -1 = not measurable
     std::string engine;       // "builtin"
 };
 

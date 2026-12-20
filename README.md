@@ -539,6 +539,20 @@ Between calls the stream carries silence, so listeners stay connected; a lost co
 `airbandscan_frequency_recordings{freq_mhz,class}` for the 30 busiest frequencies only (one series per frequency
 would grow without limit).
 
+Also: `airbandscan_jam_db` (noise shelf), `airbandscan_antijam_gain_level`, `airbandscan_sdr_overloads_total`, `airbandscan_sdr_clip_ratio`
+(RTL-SDR: share of samples at the converter limits) and `airbandscan_speech_snr_db` (mean speech SNR of the last hour per receiver).
+Ready-made alert rules are in `contrib/prometheus/alerts.yml`.
+
+**Clipping on RTL-SDR.** The 8-bit converter sits at 0 or 255 only when the input is overloaded, so the share of such samples tells it
+directly (Settings → Anti-jam shows `clip %`). A block with 0.2 % or more counts as an overload event; these events also drive the
+anti-jam gain guard (`antijam_gain`) of the RTL-SDR receivers, as the SDRplay overload reports do for the RSP1.
+
+**Speech SNR.** Every recording with speech gets `snr_db` (in the `.meta` file, on the cards as a tag): the power of the speech frames
+against the power of the carrier-up frames without speech (pauses, lead, tail) found by the VAD. On AM the audio is normalised by the
+carrier, so the pauses hold the noise of the channel. It is only measured, no decision uses it. Use it to tune gain per receiver: compare
+`airbandscan_speech_snr_db` for several gain settings (a few hours each) and keep the one with the best SNR and no clipping. The method is
+simpler than the amplitude-distribution estimate used by the ATCO2 project, so compare receivers with each other and not with their numbers.
+
 1. Add the job from `contrib/prometheus/prometheus.yml` to your Prometheus configuration.
 2. In Grafana: Dashboards → Import → upload `contrib/grafana/airbandscan.json` and pick your Prometheus data source.
 

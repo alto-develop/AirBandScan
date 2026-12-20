@@ -38,6 +38,7 @@ struct RecordingInfo
     bool    keep = false;     // protected from rotation and bulk delete
     double  vadFrac = -1;                      // share of the call with speech (vad.h); -1 = not measured
     int     vadLeadMs = 0, vadTailMs = 0, vadPauseMs = 0;
+    double  snrDb = -1;       // speech against the pauses (VAD), -1 = not measured
     std::string vadEngine;
     double  bw6Hz = -1, bw15Hz = -1;           // occupied bandwidth in the scanner spectrum (digital.h)
     std::string digClass;                      // "", narrow, 12k5, 25k, wide: a guess, see digital.h
@@ -150,6 +151,8 @@ public:
         uint64_t addedVoice = 0, addedDoubtful = 0, addedOther = 0;
     };
     std::map<std::string, RxCounts> byReceiver();
+    // Mean speech SNR of the voice recordings since `sinceMs` per receiver: rx -> (mean dB, count).
+    std::map<std::string, std::pair<double, int>> snrByReceiver(int64_t sinceMs);
 
     // Called (outside the store lock) for every recording that was added.
     void setAddListener(std::function<void(const RecordingInfo&)> fn) { std::lock_guard<std::mutex> lk(mtx_); onAdd_ = std::move(fn); }

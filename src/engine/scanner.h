@@ -65,6 +65,7 @@ public:
         std::vector<float> windowJam;   // noise shelf (dB) above the learned floor, per window (anti-jam)
         int gainLevel = 0;              // anti-jam gain guard: steps down now
         std::string gainText;           // what the guard set, e.g. "gain 38.6 -> 32.6 dB"
+        double clipRatio = -1;          // share of clipped samples (RTL-SDR), -1 = unknown
         uint64_t overloads = 0;         // front-end / ADC overload events reported by the device (SDRplay)
         double jamDb = 0;               // the same for the window being scanned
         std::vector<Live> live;

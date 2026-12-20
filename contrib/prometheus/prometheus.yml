@@ -5,3 +5,8 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["airbandscan-host:8083"]   # address:port of the AirBandScan web interface
+
+# Alert rules (receiver down, overload, noise shelf, SNR drop, disk, Telegram/export failures):
+# copy alerts.yml next to your prometheus.yml and add
+# rule_files:
+#   - alerts.yml

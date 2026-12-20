@@ -332,6 +332,7 @@ void Channel::finish()
         r.vadLeadMs = vad.leadMs;
         r.vadTailMs = vad.tailMs;
         r.vadPauseMs = vad.longestPauseMs;
+        r.snrDb = vad.snrDb;
         r.vadEngine = vad.engine;
     }
     r.doubtful = doubtful;

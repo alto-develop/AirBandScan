@@ -4,8 +4,8 @@
 
 ### Automatic VHF airband scanner and voice recorder
 
-Scans the aviation band with an SDR, records every voice call on its own,<br>
-and lets you listen, browse and download them from a web browser.<br>
+Scans the aviation band (and HF through an upconverter) with one or several SDRs, records every voice call on its own,<br>
+and lets you listen, browse, review and download them from a web browser.<br>
 Also decodes satellite pictures: SSTV from the ISS and CubeSats, and Meteor-M LRPT weather images.
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1e90ff)
@@ -13,7 +13,7 @@ Also decodes satellite pictures: SSTV from the ISS and CubeSats, and Meteor-M LR
 ![SDR](https://img.shields.io/badge/SDR-RTL--SDR%20%7C%20rtl__tcp%20%7C%20Airspy%20%7C%20Airspy%20HF%2B%20%7C%20SDRplay%20%7C%20HackRF%20%7C%20PlutoSDR-1e90ff)
 ![License](https://img.shields.io/badge/license-GPLv3-1e90ff)
 
-[Features](#features) · [Supported SDRs](#supported-sdrs) · [Screenshots](#screenshots) · [Install](#install) · [Usage](#usage) · [Satellites](#satellite-images-sstv-and-meteor-lrpt) · [How it works](#how-it-works) · [API](#http-api)
+[Features](#features) · [Supported SDRs](#supported-sdrs) · [Screenshots](#screenshots) · [Install](#install) · [Usage](#usage) · [Satellites](#satellite-images-sstv-and-meteor-lrpt) · [Lists and review](#frequency-lists-review-queue-and-scan-modes) · [Several SDRs](#several-sdrs) · [Telegram](#telegram-notifications) · [Export](#export-archives-per-list-to-disk-and-telegram) · [Anti-jam](#anti-jam-a-strong-neighbour-fake-calls) · [ADS-B](#ads-b-aircraft-from-readsb--dump1090) · [How it works](#how-it-works) · [API](#http-api)
 
 ### Support the project
 
@@ -34,6 +34,13 @@ Also decodes satellite pictures: SSTV from the ISS and CubeSats, and Meteor-M LR
 - ✈️ **Voice only:** ACARS and VDL2 data channels are ignored by default.
 - 📻 **AM or NFM:** AM for the airband, or narrow-band FM (marine, PMR, amateur, business radio), with 8.33 / 25 / 12.5 / 6.25 / 5 kHz channel rasters.
 - 🛰️ **Satellite images:** SSTV pictures from the ISS (ARISS events, PD120 / PD180) and CubeSats (Robot 36 / 72, Martin, Scottie, all PD modes), and **Meteor-M N2-3 / N2-4 LRPT** weather images (false-colour composite plus every MSU-MR channel), decoded live and kept in a gallery. Doppler is followed automatically, so no tracking software is needed.
+- 📋 **Frequency lists and a review queue:** CSV lists with rules (auto / voice / ignore) and modulation per frequency; scan modes *search*, *lists* and *new*; doubtful recordings wait in **To review** with Keep / It's voice / Ignore buttons.
+- 🔀 **Several receivers at once:** any number of RTL-SDR, SDRplay and other devices, each with its own mode, lists, gain and ppm (`[rx NAME]` sections); the recordings are mixed into one view.
+- 📻 **HF 2–15 MHz through an upconverter** (`converter_mhz`) with AM and USB/LSB demodulation.
+- 🛡️ **Anti-jam:** the noise shelf lifted by a strong neighbour is measured and can be compensated; steady non-voice frequencies are silenced for a while. See [Anti-jam](#anti-jam-a-strong-neighbour-fake-calls).
+- 📨 **Telegram:** live calls to several groups (e.g. HF amateur and aviation, each with its own lists), plus scheduled **ZIP export archives** per list to disk or Telegram chats.
+- 🔊 **Icecast** live MP3 stream, **Prometheus / Grafana** metrics, an **ADS-B** page (from readsb / dump1090) and a **Digital** page that classifies digital-looking signals (DMR, LoRa, FSK...) without decoding them.
+- 💽 **Space saving:** `wav_policy = mp3_only` drops the WAV of voice calls; Keep protects recordings.
 - ⚙️ **Web settings:** device, gain, ranges, thresholds and MP3 options, all from the browser.
 - 🖥️ **Single native program:** C++17, no Python, runs as a desktop app or headless server on Windows and Linux; open it from any phone or PC on your network.
 

@@ -70,7 +70,7 @@ add_executable(airbandscan
     src/engine/classifier.cpp
     src/engine/vad.cpp
     src/engine/digital.cpp
-    src/engine/quarantine.cpp
+    src/engine/quarantine.cpp src/engine/gain_guard.cpp
     src/engine/recording_store.cpp
     src/engine/freq_registry.cpp
     src/notify/telegram.cpp
@@ -184,7 +184,7 @@ install(TARGETS airbandscan RUNTIME DESTINATION bin)
 # ---------------------------------------------------------------------------
 # Anti-jam (raised floor, quarantine): ninja -C build antijam_test && ./build/antijam_test
 add_executable(antijam_test EXCLUDE_FROM_ALL
-    tests/antijam_test.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp src/engine/quarantine.cpp
+    tests/antijam_test.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp src/engine/quarantine.cpp src/engine/gain_guard.cpp
     src/engine/classifier.cpp src/engine/vad.cpp src/engine/digital.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
     src/sdr/rtl_sdr_source.cpp src/sdr/rtl_tcp_source.cpp src/sdr/wav_file_source.cpp src/dsp/jfft.cpp src/util/log.cpp)
 target_include_directories(antijam_test PRIVATE src tests ${RTLSDR_INCLUDE_DIRS})
@@ -194,7 +194,7 @@ target_link_libraries(antijam_test PRIVATE ${RTLSDR_LIBRARIES} Threads::Threads 
 # Tests (not built by default): ninja -C build hop_test && ./build/hop_test
 # ---------------------------------------------------------------------------
 add_executable(hop_test EXCLUDE_FROM_ALL
-    tests/hop_test.cpp src/engine/quarantine.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
+    tests/hop_test.cpp src/engine/quarantine.cpp src/engine/gain_guard.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
     src/engine/classifier.cpp src/engine/vad.cpp src/engine/digital.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
     src/sdr/rtl_sdr_source.cpp src/sdr/rtl_tcp_source.cpp src/sdr/wav_file_source.cpp src/dsp/jfft.cpp src/util/log.cpp)
 target_include_directories(hop_test PRIVATE src tests ${RTLSDR_INCLUDE_DIRS})
@@ -206,7 +206,7 @@ endif()
 
 # HF through an upconverter, USB speech: ninja -C build ssb_test && ./build/ssb_test
 add_executable(ssb_test EXCLUDE_FROM_ALL
-    tests/ssb_test.cpp src/engine/quarantine.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
+    tests/ssb_test.cpp src/engine/quarantine.cpp src/engine/gain_guard.cpp src/engine/config.cpp src/engine/scanner.cpp src/engine/channel.cpp src/engine/freq_registry.cpp
     src/engine/classifier.cpp src/engine/vad.cpp src/engine/digital.cpp src/engine/recording_store.cpp src/audio/audio_files.cpp
     src/sdr/rtl_sdr_source.cpp src/sdr/rtl_tcp_source.cpp src/sdr/wav_file_source.cpp src/dsp/jfft.cpp src/util/log.cpp)
 target_include_directories(ssb_test PRIVATE src tests ${RTLSDR_INCLUDE_DIRS})

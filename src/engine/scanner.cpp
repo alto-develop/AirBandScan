@@ -184,6 +184,30 @@ bool Scanner::start(const Config& cfg, std::string& err)
         src_->setSampleRate(cfg.sampleRate);
         src_->setGain(cfg.gainDb);
         src_->setGainStages(cfg.sdrplayIfgr, cfg.sdrplayLna);
+        guardOn_ = false;
+        if (cfg.antijamGain)
+        {
+            const bool sp = cfg.device == "sdrplay";
+            if (!sp && cfg.gainDb < 0) logWrite("[antijam] gain guard needs a fixed gain_db (AGC is on); off");
+            else if (sp && cfg.gainDb < 0 && cfg.sdrplayIfgr < 0 && cfg.sdrplayLna < 0) logWrite("[antijam] gain guard needs a fixed gain (AGC is on); off");
+            else
+            {
+                guardBaseLna_ = cfg.sdrplayLna >= 0 ? cfg.sdrplayLna : 0;
+                guardBaseIfgr_ = cfg.sdrplayIfgr >= 0 ? cfg.sdrplayIfgr : std::clamp((int)std::lround(59.0 - cfg.gainDb), 20, 59);
+                guardLnaSteps_ = sp ? std::max(0, cfg.antijamLnaMax - guardBaseLna_) : 0;
+                const int gainSteps = std::max(1, (int)std::lround(cfg.antijamGainFloorDb / cfg.antijamGainStepDb));
+                guardMaxLevel_ = guardLnaSteps_ + gainSteps;
+                GainGuardCfg gc;
+                gc.triggerDb = cfg.antijamGainTriggerDb;
+                gc.holdS = cfg.antijamGainHoldS;
+                gc.recoverS = cfg.antijamGainRecoverS;
+                gc.maxLevel = guardMaxLevel_;
+                guard_.reset();
+                guard_.configure(gc);
+                guardOn_ = true;
+                logWrite("[antijam] gain guard on: up to %d steps (%d of them LNA)", guardMaxLevel_, guardLnaSteps_);
+            }
+        }
         src_->setPpm(cfg.ppm);
         src_->setBiasTee(cfg.biasTee);
         std::string planErr;
@@ -618,6 +642,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         status_.jamDb = worst;
         if (cur_ < (int)status_.windowJam.size()) status_.windowJam[cur_] = worst;
     }
+    guardTick();
 
     auto peakAround = [&](int c, int& at) {
         float best = -1e9f;
@@ -763,6 +788,48 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         float alpha = rel[i] < 0 ? 0.02f : 0.002f;
         W.noise[i] += alpha * (sm[i] - W.noise[i]);
     }
+}
+
+// ---- Anti-jam gain guard ----
+// RTL-SDR and the like: every level takes `antijam_gain_step_db` off gain_db. SDRplay: the first levels raise the LNA state (the stage
+// that fights front-end overload) up to antijam_lna_max, the rest raise the IF reduction.
+void Scanner::guardApply(int level)
+{
+    if (!src_) return;
+    std::string text;
+    char b[160];
+    if (cfg_.device == "sdrplay")
+    {
+        const int lna = std::min(guardBaseLna_ + std::min(level, guardLnaSteps_), guardBaseLna_ + guardLnaSteps_);
+        const int ifgr = std::min(59, guardBaseIfgr_ + (int)std::lround(std::max(0, level - guardLnaSteps_) * cfg_.antijamGainStepDb));
+        src_->setGainStages(ifgr, lna);
+        std::snprintf(b, sizeof b, "LNA state %d, IF reduction %d dB (set: %d, %d)", lna, ifgr, guardBaseLna_, guardBaseIfgr_);
+    }
+    else
+    {
+        const double g = cfg_.gainDb - level * cfg_.antijamGainStepDb;
+        src_->setGain(g);
+        std::snprintf(b, sizeof b, "gain %.1f dB (set: %.1f)", g, cfg_.gainDb);
+    }
+    text = level ? b : "";
+    logWrite("[antijam] gain guard level %d: %s", level, level ? b : "back to the configured gain");
+    std::lock_guard<std::mutex> lk(snapMtx_);
+    status_.gainLevel = level;
+    status_.gainText = text;
+}
+
+void Scanner::guardTick()
+{
+    if (!guardOn_) return;
+    const int64_t now = nowMs();
+    if (now - guardLast_ < 1000) return;
+    guardLast_ = now;
+    double jam = 0;
+    {
+        std::lock_guard<std::mutex> lk(snapMtx_);
+        for (float v : status_.windowJam) jam = std::max<double>(jam, v);
+    }
+    if (guard_.update(now, jam, src_ ? src_->overloads() : 0)) guardApply(guard_.level());
 }
 
 Scanner::Status Scanner::status()

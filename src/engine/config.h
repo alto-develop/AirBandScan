@@ -76,6 +76,13 @@ struct Config
     // ---- anti-jam (see engine/quarantine.h and the README) ----
     bool   antijamAdapt = false;    // per receiver: subtract a raised noise shelf from the detection level
     double antijamMaxDb = 15.0;     // largest compensation
+    bool   antijamGain = false;     // per receiver: lower the gain by itself while the jamming lasts
+    double antijamGainTriggerDb = 10;   // noise shelf that counts as jamming
+    double antijamGainFloorDb = 12;     // largest total reduction of gain_db / IF gain
+    double antijamGainStepDb = 3;
+    int    antijamGainHoldS = 60;       // jamming must last this long before a step
+    int    antijamGainRecoverS = 900;   // calm this long before one step back (doubles when the trouble returns)
+    int    antijamLnaMax = 3;           // SDRplay: highest LNA state the guard may use (RSP1: 3)
     bool   quarantine = false;      // global: silence frequencies that keep producing steady non-voice signals
     int    quarantineStrikes = 3;   // such recordings in a row before the frequency is silenced
     int    quarantineMinutes = 30;  // first pause, doubled after every repeat

@@ -18,6 +18,7 @@
 #include "dsp/jfft.h"
 #include "engine/channel.h"
 #include "engine/config.h"
+#include "engine/gain_guard.h"
 #include "engine/recording_store.h"
 #include "sdr/sdr_source.h"
 
@@ -62,6 +63,8 @@ public:
         std::vector<Window> windows;
         std::vector<bool> windowReady;
         std::vector<float> windowJam;   // noise shelf (dB) above the learned floor, per window (anti-jam)
+        int gainLevel = 0;              // anti-jam gain guard: steps down now
+        std::string gainText;           // what the guard set, e.g. "gain 38.6 -> 32.6 dB"
         uint64_t overloads = 0;         // front-end / ADC overload events reported by the device (SDRplay)
         double jamDb = 0;               // the same for the window being scanned
         std::vector<Live> live;
@@ -150,6 +153,13 @@ private:
     FreqRegistry& reg_;
     LiveAudioSink* live_ = nullptr;
     Quarantine* quar_ = nullptr;
+    // anti-jam gain guard (2b)
+    void guardTick();
+    void guardApply(int level);
+    GainGuard guard_;
+    int64_t guardLast_ = 0;
+    int guardMaxLevel_ = 0, guardLnaSteps_ = 0, guardBaseIfgr_ = 0, guardBaseLna_ = 0;
+    bool guardOn_ = false;
     Config cfg_;
     std::unique_ptr<SdrSource> src_;
     std::thread thread_;

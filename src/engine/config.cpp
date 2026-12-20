@@ -169,6 +169,13 @@ std::map<std::string, std::string> Config::toMap() const
     m["wav_days"] = std::to_string(wavDays);
     m["antijam_adapt"] = antijamAdapt ? "1" : "0";
     m["antijam_max_db"] = num(antijamMaxDb, 1);
+    m["antijam_gain"] = antijamGain ? "1" : "0";
+    m["antijam_gain_trigger_db"] = num(antijamGainTriggerDb, 1);
+    m["antijam_gain_floor_db"] = num(antijamGainFloorDb, 1);
+    m["antijam_gain_step_db"] = num(antijamGainStepDb, 1);
+    m["antijam_gain_hold_s"] = std::to_string(antijamGainHoldS);
+    m["antijam_gain_recover_s"] = std::to_string(antijamGainRecoverS);
+    m["antijam_lna_max"] = std::to_string(antijamLnaMax);
     m["quarantine"] = quarantine ? "1" : "0";
     m["quarantine_strikes"] = std::to_string(quarantineStrikes);
     m["quarantine_minutes"] = std::to_string(quarantineMinutes);
@@ -354,6 +361,13 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         }
         else if (key == "antijam_adapt") c.antijamAdapt = toBool(v);
         else if (key == "antijam_max_db") { if (!needNum(3, 40)) return false; c.antijamMaxDb = d; }
+        else if (key == "antijam_gain") c.antijamGain = toBool(v);
+        else if (key == "antijam_gain_trigger_db") { if (!needNum(3, 40)) return false; c.antijamGainTriggerDb = d; }
+        else if (key == "antijam_gain_floor_db") { if (!needNum(1, 40)) return false; c.antijamGainFloorDb = d; }
+        else if (key == "antijam_gain_step_db") { if (!needNum(1, 10)) return false; c.antijamGainStepDb = d; }
+        else if (key == "antijam_gain_hold_s") { if (!needNum(5, 3600)) return false; c.antijamGainHoldS = (int)d; }
+        else if (key == "antijam_gain_recover_s") { if (!needNum(30, 86400)) return false; c.antijamGainRecoverS = (int)d; }
+        else if (key == "antijam_lna_max") { if (!needNum(0, 9)) return false; c.antijamLnaMax = (int)d; }
         else if (key == "quarantine") c.quarantine = toBool(v);
         else if (key == "quarantine_strikes") { if (!needNum(2, 50)) return false; c.quarantineStrikes = (int)d; }
         else if (key == "quarantine_minutes") { if (!needNum(1, 1440)) return false; c.quarantineMinutes = (int)d; }

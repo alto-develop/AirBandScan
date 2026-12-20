@@ -655,6 +655,8 @@ HttpResponse App::route(const HttpRequest& req)
             for (float v : s.windowJam) mx = std::max(mx, v);
             o << "airbandscan_jam_db{receiver=\"" << esc(n) << "\"} " << fmt(mx, 1) << '\n';
         }
+        head("airbandscan_antijam_gain_level", "gauge", "Steps the anti-jam gain guard has taken the gain down (0 = configured gain).");
+        for (auto& [n, s] : all) o << "airbandscan_antijam_gain_level{receiver=\"" << esc(n) << "\"} " << s.gainLevel << '\n';
         head("airbandscan_sdr_overloads_total", "counter", "Front-end / ADC overload events reported by the SDR (SDRplay).");
         for (auto& [n, s] : all) o << "airbandscan_sdr_overloads_total{receiver=\"" << esc(n) << "\"} " << s.overloads << '\n';
         {
@@ -998,7 +1000,7 @@ HttpResponse App::route(const HttpRequest& req)
                 for (float v : s.windowJam) mx = std::max(mx, v);
                 if (!f1) o << ',';
                 f1 = false;
-                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"overloads\":" << s.overloads << ",\"windows\":[";
+                o << "{\"name\":" << jsonEscape(r->name) << ",\"jam\":" << fmt(s.jamDb, 1) << ",\"max\":" << fmt(mx, 1) << ",\"overloads\":" << s.overloads << ",\"gainLevel\":" << s.gainLevel << ",\"gainText\":" << jsonEscape(s.gainText) << ",\"windows\":[";
                 for (size_t i = 0; i < s.windows.size() && i < s.windowJam.size(); ++i)
                     o << (i ? "," : "") << "{\"lo\":" << fmt(s.windows[i].lo / 1e6, 4) << ",\"hi\":" << fmt(s.windows[i].hi / 1e6, 4) << ",\"jam\":" << fmt(s.windowJam[i], 1) << '}';
                 o << "]}";

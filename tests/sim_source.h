@@ -22,7 +22,8 @@ public:
     std::vector<SdrDeviceInfo> listDevices() override { return {{0, "sim", "0"}}; }
     void setCenterFreq(double hz) override { center_ = hz; }
     void setSampleRate(double hz) override { fs_ = hz; }
-    void setGain(double) override {}
+    inline static std::atomic<double> lastGain{-999};   // what the scanner asked for last
+    void setGain(double g) override { lastGain = g; }
     void setBiasTee(bool) override {}
     void setPpm(double) override {}
     double centerFreq() const override { return center_; }

@@ -539,12 +539,20 @@ table.ft th.sorted.desc::after{content:" ▼"}
         <div class="panel"><div class="phead"><h2>Anti-jam</h2><span class="sub">a strong neighbour lifts the noise and makes fake calls</span></div><div class="pbody">
           <label class="field"><span>Adapt to a raised noise floor</span><span><input type="checkbox" name="antijam_adapt"></span></label>
           <label class="field"><span>Largest compensation (dB)</span><input type="number" name="antijam_max_db" min="3" max="40" step="1"></label>
+          <label class="field"><span>Lower the gain by itself (this receiver)</span><span><input type="checkbox" name="antijam_gain"></span></label>
+          <label class="field"><span>…when the shelf is above (dB)</span><input type="number" name="antijam_gain_trigger_db" min="3" max="40" step="1"></label>
+          <label class="field"><span>…for this long (s)</span><input type="number" name="antijam_gain_hold_s" min="5" max="3600"></label>
+          <label class="field"><span>…by this much per step (dB)</span><input type="number" name="antijam_gain_step_db" min="1" max="10" step="1"></label>
+          <label class="field"><span>…at most (dB)</span><input type="number" name="antijam_gain_floor_db" min="1" max="40" step="1"></label>
+          <label class="field"><span>Back after calm for (s)</span><input type="number" name="antijam_gain_recover_s" min="30" max="86400"></label>
+          <label class="field"><span>SDRplay: highest LNA state</span><input type="number" name="antijam_lna_max" min="0" max="9"></label>
           <label class="field"><span>Silence steady signals</span><span><input type="checkbox" name="quarantine"></span></label>
           <label class="field"><span>…after this many in a row</span><input type="number" name="quarantine_strikes" min="2" max="50"></label>
           <label class="field"><span>First pause (minutes)</span><input type="number" name="quarantine_minutes" min="1" max="1440"></label>
           <label class="field"><span>Longest pause (minutes)</span><input type="number" name="quarantine_max_minutes" min="1" max="10080"></label>
           <div class="field"><span></span><span class="hint">
             <b>Noise shelf</b> is measured always (per receiver, in the metric <span class="mono">airbandscan_jam_db</span> and in each recording). With <i>Adapt</i> on, the shelf (up to the limit) is taken off the detection level, so a raised floor stops opening channels; the setting is per receiver, so put it in the <span class="mono">[rx NAME]</span> section of a receiver that is affected, or here for the main one. If the shelf is bigger than the limit, lower the gain of that receiver instead.
+            <b>Lower the gain by itself</b> (per receiver, needs a fixed gain): if the shelf stays above the limit for the set time, or the device reports overloads, the gain goes down one step (RTL-SDR: <i>gain_db</i> minus the step; SDRplay: first the LNA state up to the highest allowed one, then the IF reduction), up to the largest total reduction. After calm for the recovery time it goes back one step; if the trouble returns at once, the recovery time doubles. It never goes above the configured gain.
             <b>Silence steady signals</b>: a frequency that gives several steady non-voice recordings in a row (carrier, spur, data) is not opened for a while; the pause doubles at every repeat. Voice, doubtful and Keep recordings and frequencies with the rule <i>voice</i> are never affected; nothing is deleted and no list is changed. A restart clears it.</span></span></div>
           <div id="ajStatus"></div>
         </div></div>
@@ -1247,7 +1255,7 @@ async function icStatus() { try { const t = await api("/api/icecast");
   $("#icMsg").textContent = t.enabled ? `${t.connected}/${t.streams} mounts connected · ${(t.bytes/1048576).toFixed(1)} MB sent · reconnects ${t.reconnects}` + (t.error ? " · last error: " + t.error : "") : "off"; } catch (e) {} }
 async function loadAntijam() {
   let d; try { d = await api("/api/antijam"); } catch (e) { return; }
-  const rows = d.receivers.map(r => `<tr><td class="mono">${esc(r.name)}</td><td>${r.jam.toFixed(1)} dB now</td><td>${r.max.toFixed(1)} dB worst window</td><td>${r.overloads ? `<b title="The device reports that its input is clipping. Raise sdrplay_lna_state.">${r.overloads} overloads</b>` : "no overloads"}</td><td class="sub">${r.windows.filter(w => w.jam >= 3).map(w => w.lo + "–" + w.hi + ": +" + w.jam + " dB").join(" · ")}</td></tr>`).join("");
+  const rows = d.receivers.map(r => `<tr><td class="mono">${esc(r.name)}</td><td>${r.jam.toFixed(1)} dB now</td><td>${r.max.toFixed(1)} dB worst window</td><td>${r.gainLevel ? `<b>gain lowered: ${esc(r.gainText)}</b>` : "gain as set"}</td><td>${r.overloads ? `<b title="The device reports that its input is clipping. Raise sdrplay_lna_state.">${r.overloads} overloads</b>` : "no overloads"}</td><td class="sub">${r.windows.filter(w => w.jam >= 3).map(w => w.lo + "–" + w.hi + ": +" + w.jam + " dB").join(" · ")}</td></tr>`).join("");
   const q = d.entries.map(e => `<tr><td class="mono">${e.mhz.toFixed(4)}</td><td>${e.left ? "quiet for " + Math.ceil(e.left / 60) + " min" : e.strikes + " strike(s)"}</td><td class="sub">pauses ${e.level} · hits ${e.hits}</td><td><button type="button" class="btn sm" data-mhz="${e.mhz}">Release</button></td></tr>`).join("");
   $("#ajStatus").innerHTML = `<table class="tbl" style="width:100%;margin-top:8px"><tbody>${rows}</tbody></table>` +
     (d.quarantine ? `<div style="margin-top:8px"><b>Silenced frequencies</b> ${d.entries.length ? `<button type="button" class="btn sm" data-clear="1">Release all</button>` : ""}<table class="tbl" style="width:100%"><tbody>${q || `<tr><td class="sub">none</td></tr>`}</tbody></table></div>` : "");

@@ -1,6 +1,7 @@
 // Anti-jam: a raised noise floor must not open fake channels when antijam_adapt is on, and the shelf is measured.
 // Also the quarantine of steady non-voice frequencies.
 #include "engine/freq_registry.h"
+#include "engine/gain_guard.h"
 #include "engine/quarantine.h"
 #include "engine/scanner.h"
 #include "sim_source.h"
@@ -62,6 +63,69 @@ int main()
     CHECK(on.det < off.det / 2);       // the compensation removes most of them
     CHECK(on.real);                    // the real 118.5 MHz call is still recorded
     CHECK(off.jam >= 0);               // the shelf is written into the recordings
+
+    // gain guard: unit timeline
+    {
+        GainGuard g;
+        GainGuardCfg gc;
+        gc.triggerDb = 10;
+        gc.holdS = 10;
+        gc.recoverS = 100;
+        gc.maxLevel = 2;
+        g.configure(gc);
+        int64_t t = 1000000;
+        auto step = [&](int sec, double jam, uint64_t ov = 0) { bool ch = false; for (int i = 0; i < sec; ++i) { t += 1000; ch |= g.update(t, jam, ov); } return ch; };
+        step(5, 12);   CHECK(g.level() == 0);          // not long enough
+        step(6, 12);   CHECK(g.level() == 1);          // 10 s hot -> one step
+        step(25, 12);  CHECK(g.level() == 2);          // and one more
+        step(30, 12);  CHECK(g.level() == 2);          // never beyond the maximum
+        step(60, 0);   CHECK(g.level() == 2);          // calm, but not long enough to recover
+        step(50, 0);   CHECK(g.level() == 1);          // 100 s calm -> one step back
+        step(12, 12);  CHECK(g.level() == 2);          // trouble comes straight back
+        CHECK(g.backoff() == 2);                       // so the recovery time doubles
+        step(150, 0);  CHECK(g.level() == 2);
+        step(60, 0);   CHECK(g.level() == 1);
+        // overload events count as trouble even when the shelf is low
+        GainGuard h;
+        h.configure(gc);
+        uint64_t ov = 0;
+        bool up = false;
+        for (int i = 0; i < 30; ++i) { t += 1000; ov += 1; up |= h.update(t, 0, ov); }
+        CHECK(up && h.level() >= 1);
+    }
+
+    // gain guard in the scanner (simulated device): the jam lasts, the gain must go down
+    {
+        std::filesystem::remove_all("ajtest_rec");
+        SimSource::signals = {};
+        SimSource::jamFromSec = 4.0;
+        SimSource::jamFactor = 2.5;
+        SimSource::lastGain = -999;
+        Config c;
+        c.device = "sim";
+        c.sampleRate = 2.4e6;
+        c.gainDb = 38.6;
+        std::string err;
+        parseRanges("118-119", c.ranges, err);
+        c.recordingsDir = "ajtest_rec";
+        c.mp3Auto = false;
+        c.antijamGain = true;
+        c.antijamGainTriggerDb = 3;
+        c.antijamGainHoldS = 5;
+        c.antijamGainStepDb = 3;
+        c.antijamGainFloorDb = 9;
+        RecordingStore store;
+        store.setRoot(c.recordingsDir);
+        FreqRegistry reg;
+        Scanner sc(store, reg);
+        CHECK(sc.start(c, err));
+        std::this_thread::sleep_for(std::chrono::seconds(22));
+        auto st = sc.status();
+        sc.stop();
+        std::printf("gain guard: level %d, last gain %.1f, %s\n", st.gainLevel, SimSource::lastGain.load(), st.gainText.c_str());
+        CHECK(st.gainLevel >= 1);
+        CHECK(SimSource::lastGain < 38.6 && SimSource::lastGain >= 38.6 - 9.01);
+    }
 
     // quarantine
     {

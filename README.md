@@ -467,6 +467,12 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    level, so a lifted floor does not open channels while real calls (which stick out above the shelf) are still found. The learned floor catches up
    with the new level, so the compensation fades by itself. If the shelf is larger than the limit, lower the gain of that receiver
    (`gain_db`, or `sdrplay_ifgr`).
+   **Gain guard** (`antijam_gain = 1`, per receiver, default off, needs a fixed gain). If the shelf stays above `antijam_gain_trigger_db`
+   (10) for `antijam_gain_hold_s` (60), or the device reports overloads (SDRplay), the gain goes one step down: for RTL-SDR `gain_db` minus
+   `antijam_gain_step_db` (3), at most `antijam_gain_floor_db` (12) in total; for SDRplay first the LNA state up to `antijam_lna_max`
+   (3, the RSP1 limit), then the IF reduction. After `antijam_gain_recover_s` (900) of calm it goes back one step; if the trouble returns
+   at once the recovery time doubles (up to 8 times). The configured gain is never exceeded. State: Settings → Anti-jam, metric
+   `airbandscan_antijam_gain_level`, and a line in the log at every change.
 3. **Silence steady signals** (`quarantine = 1`, global, default off). A frequency that gives `quarantine_strikes` (default 3) steady non-voice
    recordings in a row is not opened for `quarantine_minutes` (default 30); the pause doubles at every repeat up to `quarantine_max_minutes`.
    Voice, doubtful and Keep recordings clear it, and frequencies with the list rule `voice` are never silenced. Nothing is written to the lists,

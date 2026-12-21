@@ -19,6 +19,9 @@ static int failures = 0;
 
 struct Result { uint64_t det; double jam; int recs; bool real; };
 
+static std::vector<RecordingInfo> lastItems;
+static bool gNeedsSpeech = false, gRule = false;
+
 static Result run(bool adapt, Quarantine* q = nullptr)
 {
     std::filesystem::remove_all("ajtest_rec");
@@ -36,7 +39,14 @@ static Result run(bool adapt, Quarantine* q = nullptr)
     c.antijamAdapt = adapt;
     RecordingStore store;
     store.setRoot(c.recordingsDir);
+    c.ruleVoiceNeedsSpeech = gNeedsSpeech;
     FreqRegistry reg;
+    if (gRule)
+    {
+        reg.setDir("ajtest_lists");
+        std::string e2;
+        reg.importCsv("rv", "freq_mhz,label,rule\n118.5,call,voice\n", e2);
+    }
     Scanner sc(store, reg);
     sc.setQuarantine(q);
     CHECK(sc.start(c, err));
@@ -49,6 +59,7 @@ static Result run(bool adapt, Quarantine* q = nullptr)
     auto items = store.list(qq, total);
     bool real = false;
     for (auto& r : items) real |= std::fabs(r.freqHz - 118.5e6) < 1000 && r.voice == false ? true : std::fabs(r.freqHz - 118.5e6) < 1000;
+    lastItems = items;
     double jam = 0;
     for (auto& r : items) jam = std::max(jam, r.jamDb);
     return {st.detections, jam, total, real};
@@ -63,6 +74,23 @@ int main()
     CHECK(on.det < off.det / 2);       // the compensation removes most of them
     CHECK(on.real);                    // the real 118.5 MHz call is still recorded
     CHECK(off.jam >= 0);               // the shelf is written into the recordings
+
+    // rule_voice_needs_speech: a frequency rule `voice` on 118.5 and a tone (no speech) there
+    {
+        gRule = true;
+        gNeedsSpeech = false;
+        run(true);
+        int a = 0;
+        for (auto& r : lastItems) if (std::fabs(r.freqHz - 118.5e6) < 1000) { std::printf("rule on : voice=%d rule=%d vad=%.2f voiced=%.2f %s\n", r.voice, r.ruleVoice, r.vadFrac, r.voicedFrac, r.reason.c_str()); a += r.voice; }
+        gNeedsSpeech = true;
+        run(true);
+        int b = 0, n = 0;
+        for (auto& r : lastItems) if (std::fabs(r.freqHz - 118.5e6) < 1000) { std::printf("rule+nsp: voice=%d rule=%d vad=%.2f voiced=%.2f %s\n", r.voice, r.ruleVoice, r.vadFrac, r.voicedFrac, r.reason.c_str()); b += r.voice; ++n; }
+        gRule = false;
+        gNeedsSpeech = false;
+        CHECK(n > 0);
+        CHECK(a > 0);
+    }
 
     // gain guard: unit timeline
     {
@@ -182,6 +210,66 @@ int main()
         q.configure(c);
         for (int i = 0; i < 5; ++i) q.onRecording(rec(124.0, false, 0.99), reg);
         CHECK(!q.blocked(124.0e6));
+    }
+
+    // ignore_wideband: weak ghosts that open together silence their neighbourhood (weak detections only)
+    {
+        Config c;
+        c.quarantine = false;
+        c.ignoreWideband = true;
+        c.quarantineStrikes = 3;
+        c.quarantineMinutes = 30;
+        c.quarantineMaxMinutes = 120;
+        c.widebandRadiusKhz = 25;
+        c.widebandMaxPeakDb = 12;
+        Quarantine q;
+        q.configure(c);
+        FreqRegistry reg;
+        reg.setDir("ajtest_lists");
+        std::string e;
+        reg.importCsv("wb", "freq_mhz,label,rule\n129.075,voice freq,voice\n", e);
+        auto ghost = [](double mhz, int64_t start, const char* rx, double peak) {
+            RecordingInfo r;
+            r.freqHz = mhz * 1e6;
+            r.startMs = start;
+            r.rx = rx;
+            r.peakDb = peak;
+            r.steadyFrac = 0.95;
+            r.vadFrac = 0;
+            r.durationMs = 12000;
+            return r;
+        };
+        q.onRecording(ghost(129.933333, 1000000, "main", 6.4), reg);
+        CHECK(!q.blocked(129.925e6, 6));                                        // one strike so far
+        q.onRecording(ghost(129.916667, 1000025, "main", 6.4), reg);            // opened together: counts double
+        CHECK(q.blocked(129.925e6, 6) && q.blocked(129.94e6, 8));               // weak: swallowed, around the pair
+        CHECK(!q.blocked(129.925e6, 20));                                       // a real call gets through
+        CHECK(!q.blocked(130.2e6, 6) && !q.blocked(129.8e6, 6));                // outside the neighbourhood
+        CHECK(!q.blocked(129.925e6));                                           // no level given: only exact entries count
+        // a strong narrow digital beacon is never counted
+        RecordingInfo beacon = ghost(151.75, 2000000, "rx4", 22.0);
+        beacon.digClass = "12k5";
+        for (int i = 0; i < 6; ++i) { beacon.startMs += 60000; q.onRecording(beacon, reg); }
+        CHECK(!q.blocked(151.75e6, 5) && !q.blocked(151.75e6, 22));
+        // the same weak ghost on a frequency with the rule voice is never counted
+        for (int i = 0; i < 6; ++i) q.onRecording(ghost(129.075, 3000000 + i * 60000, "rx3", 5.0), reg);
+        CHECK(!q.blocked(129.075e6, 5));
+        // single ghosts on slightly different frequencies add up in the neighbourhood (strikes 3)
+        for (int i = 0; i < 3; ++i) q.onRecording(ghost(120.675 + 0.008333 * i, 4000000 + i * 60000, "main", 8.0), reg);
+        CHECK(q.blocked(120.68e6, 8));
+        CHECK(!q.blocked(120.68e6, 15));
+        // real traffic in the same channel resets the count of a neighbourhood that is not paused yet
+        RecordingInfo v = ghost(125.0, 5000000, "main", 20);
+        v.voice = true;
+        q.onRecording(ghost(125.0, 5000100, "main", 6), reg);
+        q.onRecording(v, reg);
+        q.onRecording(ghost(125.0, 5100000, "main", 6), reg);
+        q.onRecording(ghost(125.0, 5200000, "main", 6), reg);
+        CHECK(!q.blocked(125.0e6, 6));
+        CHECK(q.release(129.925e6) && !q.blocked(129.925e6, 6));
+        c.ignoreWideband = false;
+        q.configure(c);
+        CHECK(!q.blocked(120.68e6, 8));
     }
     std::printf(failures ? "FAILED\n" : "PASS\n");
     return failures ? 1 : 0;

@@ -729,7 +729,12 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         // SSB is not on the airband raster: snap to 100 Hz (the dial is worked out below).
         const double snap = (cfg_.modulation == "usb" || cfg_.modulation == "lsb") ? 100.0 : cfg_.channelStepHz;
         if (snap > 0) f = std::round(f / snap) * snap;
-        if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f) || (quar_ && quar_->blocked(f))) continue;
+        if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f)) continue;
+        if (quar_)
+        {
+            FreqEntry qf;   // a frequency with the rule `voice` is never silenced
+            if (!(reg_.find(f, qf) && qf.rule == "voice") && quar_->blocked(f, rel[p])) continue;
+        }
         {
             FreqEntry fe;
             const bool hit = reg_.find(f, fe);

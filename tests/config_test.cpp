@@ -29,6 +29,14 @@ int main()
         CHECK(h.fromMap({{"antijam_adapt", "1"}, {"antijam_max_db", "12"}, {"quarantine", "1"}, {"quarantine_strikes", "4"}}, e) &&
               h.antijamAdapt && h.antijamMaxDb == 12 && h.quarantine && h.quarantineStrikes == 4 && h.toMap().at("quarantine") == "1");
         CHECK(!h.fromMap({{"quarantine_strikes", "1"}}, e));
+        {
+            Config w;
+            CHECK(!w.ignoreWideband && !w.ruleVoiceNeedsSpeech);   // both off by default
+            CHECK(w.fromMap({{"ignore_wideband", "1"}, {"wideband_radius_khz", "40"}, {"wideband_max_peak_db", "10"}, {"rule_voice_needs_speech", "1"}}, e) &&
+                  w.ignoreWideband && w.widebandRadiusKhz == 40 && w.widebandMaxPeakDb == 10 && w.ruleVoiceNeedsSpeech && w.toMap().at("ignore_wideband") == "1");
+            CHECK(!w.fromMap({{"wideband_radius_khz", "500"}}, e));
+            CHECK(Config::isGlobalKey("ignore_wideband") && !Config::isGlobalKey("rule_voice_needs_speech"));
+        }
         CHECK(h.fromMap({{"center_avoid_khz", "100"}}, e) && h.centerAvoidKhz == 100 && h.toMap().at("center_avoid_khz") == "100");
         CHECK(!h.fromMap({{"center_avoid_khz", "900"}}, e));
         CHECK(Config::isGlobalKey("quarantine") && !Config::isGlobalKey("antijam_adapt"));

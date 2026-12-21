@@ -25,6 +25,9 @@ struct VadResult
     std::string engine;       // "builtin"
 };
 
+// True when the VAD measured the recording and found no speech at all (and the classifier saw no voiced audio).
+inline bool noSpeechAtAll(const VadResult& v, double voicedFrac) { return v.valid && v.speechFrac >= 0 && v.speechFrac < 0.02 && voicedFrac < 0.05; }
+
 class VadEngine
 {
 public:

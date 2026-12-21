@@ -88,6 +88,10 @@ struct Config
     int    quarantineStrikes = 3;   // such recordings in a row before the frequency is silenced
     int    quarantineMinutes = 30;  // first pause, doubled after every repeat
     int    quarantineMaxMinutes = 480;
+    bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
+    double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)
+    double widebandMaxPeakDb = 12;       // only detections this weak (dB above noise) are swallowed; a strong call always gets through
+    bool   ruleVoiceNeedsSpeech = false; // per receiver: a frequency rule `voice` does not make a recording voice when the VAD found no speech in it at all
     int    wavDays = 0;      // with keep: drop the WAV of voice recordings older than this many days (0 = never)
     // ---- Telegram notifications (global) ----
     bool        telegramEnabled = false;

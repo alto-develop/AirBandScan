@@ -73,6 +73,11 @@ int main()
     std::printf("tone  : frac=%.2f\n", rt.speechFrac);
     CHECK(rt.valid && rt.speechFrac < 0.05);
 
+    // rule_voice_needs_speech helper: a tone is "no speech at all", speech is not, an unmeasured one is not
+    CHECK(noSpeechAtAll(rt, 0.0) && !noSpeechAtAll(rt, 0.3));
+    VadResult none;
+    CHECK(!noSpeechAtAll(none, 0.0));
+
     // too short
     CHECK(!v->analyse(std::vector<float>(800, 0.f), std::vector<float>(800, 1.f)).valid);
     std::printf(failures ? "FAILED\n" : "vad_test PASS\n");

@@ -277,7 +277,12 @@ void Channel::finish()
     FreqEntry fe;
     const bool forced = reg_ && reg_->find(freqHz_, fe) && fe.rule == "voice";
     bool ruleVoice = false;
-    if (forced && !v.voice)
+    // Optional (rule_voice_needs_speech): the rule does not apply when the VAD found no speech at all and
+    // the classifier saw no voiced audio either; interference on a voice frequency stays "not voice".
+    const bool noSpeech = cfg_.ruleVoiceNeedsSpeech && noSpeechAtAll(vad, v.voicedFrac);
+    if (forced && !v.voice && noSpeech)
+        v.reason = "frequency rule voice not applied: no speech found (VAD 0); classifier: " + v.reason;
+    else if (forced && !v.voice)
     {
         v.reason = "voice by frequency rule; classifier: " + v.reason;
         v.voice = true;

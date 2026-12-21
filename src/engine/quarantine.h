@@ -6,6 +6,13 @@
 // After `strikes` in a row the scanner stops opening channels there for `minutes`; the pause doubles
 // at every repeat (up to `maxMinutes`). Everything is in memory: a restart starts clean. Nothing is
 // written to the lists, and nothing is deleted.
+//
+// Optional second mechanism, `ignore_wideband` (off by default): weak steady "ghosts" (spurs, intermod,
+// a wideband burst seen on several neighbouring channels at once) hardly ever repeat on the *same*
+// frequency, so the strikes above never add up. With it on, the strikes are also counted per
+// neighbourhood (+-`wideband_radius_khz`); two ghosts that open together on one receiver count double.
+// A neighbourhood pause swallows only weak detections (`wideband_max_peak_db`): a strong call gets through.
+// Voice rules, voice/doubtful/Keep/manual recordings and strong signals (a DMR beacon, say) are never touched.
 #pragma once
 
 #include "engine/config.h"
@@ -27,13 +34,15 @@ public:
         int level = 0;          // pauses so far
         int64_t untilMs = 0;    // 0 = not paused now
         int64_t lastMs = 0;
+        double radiusHz = 0;    // > 0: a neighbourhood (ignore_wideband), freqHz is its centre
         uint64_t skipped = 0;   // detections swallowed during pauses
     };
 
     void configure(const Config& c);
     bool enabled() const;
     // Scanner thread: true while the frequency is paused (also counts the skipped detection).
-    bool blocked(double freqHz);
+    // relDb = level of the detection above the noise: neighbourhood pauses only swallow weak ones.
+    bool blocked(double freqHz, double relDb = 1e9);
     // Store listener.
     void onRecording(const RecordingInfo& r, const FreqRegistry& reg);
     std::vector<Entry> list() const; // entries that are paused now or have strikes
@@ -41,12 +50,20 @@ public:
     void clear();
 
     static bool isSteady(const RecordingInfo& r, double maxDurationS);
+    // A weak steady recording without speech: the kind `ignore_wideband` counts.
+    static bool isGhost(const RecordingInfo& r, double maxDurationS, double maxPeakDb);
 
 private:
     static int64_t key(double f) { return (int64_t)(f / 1000.0 + 0.5); }
     Entry* find(int64_t k);
+    Entry* findZone(double f);
+    void zoneStrike(double f, int weight, int64_t now);
     mutable std::mutex mtx_;
-    bool on_ = false;
+    bool on_ = false, exact_ = false, wb_ = false;
+    double wbRadiusHz_ = 25000, wbMaxPeakDb_ = 12;
+    struct Seen { int64_t startMs, arrivedMs; std::string rx; double freqHz; bool paired; };
+    std::vector<Seen> seen_;       // recent ghosts, to find ones that opened together
+    std::vector<Entry> zones_;
     int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480;
     double maxDurationS_ = 120;
     std::vector<std::pair<int64_t, Entry>> items_;

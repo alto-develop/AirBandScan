@@ -488,6 +488,17 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    recordings in a row is not opened for `quarantine_minutes` (default 30); the pause doubles at every repeat up to `quarantine_max_minutes`.
    Voice, doubtful and Keep recordings clear it, and frequencies with the list rule `voice` are never silenced. Nothing is written to the lists,
    nothing is deleted, a restart starts clean. The pending and active pauses can be released in Settings → Anti-jam.
+4. **Ignore wideband** (`ignore_wideband = 1`, global, default off). Weak steady "ghosts" (spurs, intermodulation, one burst that opens
+   several neighbouring channels at once) hardly ever repeat on the *same* frequency, so the strikes of item 3 never add up. With this option the
+   strikes are also counted per neighbourhood (`wideband_radius_khz`, default ±25 kHz); two ghosts that open together (within 300 ms, same receiver)
+   count double. A paused neighbourhood only swallows detections weaker than `wideband_max_peak_db` (default 12 dB above noise), so a real call gets
+   through. A ghost is: not voice/doubtful/Keep/manual, steady, no speech found by the VAD (`vad_frac` < 0.02), weak, not a narrow digital signal
+   (class `narrow`/`12k5`). Strong signals (a DMR beacon, say), frequencies with the rule `voice` and real traffic in the same channel
+   (which resets the count) are never affected. Pauses use the same `quarantine_strikes/minutes/max_minutes`; it works without
+   `quarantine = 1`. The neighbourhoods are shown in Settings → Anti-jam with a `±kHz` and can be released there.
+5. **Rule `voice` needs speech** (`rule_voice_needs_speech = 1`, per receiver, default off). On a frequency where the list rule `voice` makes every
+   recording voice, a recording in which the VAD found no speech at all (and the classifier no voiced audio) stays "not voice" instead (the reason says
+   so). The frequency itself is never silenced. Needs `vad_engine = builtin`.
 
 ```
 antijam_adapt = 1
@@ -495,6 +506,9 @@ antijam_max_db = 15
 quarantine = 1
 quarantine_strikes = 3
 quarantine_minutes = 30
+ignore_wideband = 1             ; optional
+wideband_radius_khz = 25
+wideband_max_peak_db = 12
 ```
 
 Test: `ninja -C build antijam_test && ./build/antijam_test`.

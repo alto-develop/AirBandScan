@@ -1018,7 +1018,7 @@ HttpResponse App::route(const HttpRequest& req)
             if (!f2) o << ',';
             f2 = false;
             o << "{\"mhz\":" << fmt(e.freqHz / 1e6, 4) << ",\"strikes\":" << e.strikes << ",\"level\":" << e.level
-              << ",\"left\":" << (e.untilMs > now ? (e.untilMs - now) / 1000 : 0) << ",\"hits\":" << e.skipped << '}';
+              << ",\"radius\":" << fmt(e.radiusHz / 1e3, 0) << ",\"left\":" << (e.untilMs > now ? (e.untilMs - now) / 1000 : 0) << ",\"hits\":" << e.skipped << '}';
         }
         o << "]}";
         return HttpResponse::json(o.str());

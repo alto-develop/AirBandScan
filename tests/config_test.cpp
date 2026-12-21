@@ -35,6 +35,10 @@ int main()
             CHECK(w.fromMap({{"ignore_wideband", "1"}, {"wideband_radius_khz", "40"}, {"wideband_max_peak_db", "10"}, {"rule_voice_needs_speech", "1"}}, e) &&
                   w.ignoreWideband && w.widebandRadiusKhz == 40 && w.widebandMaxPeakDb == 10 && w.ruleVoiceNeedsSpeech && w.toMap().at("ignore_wideband") == "1");
             CHECK(!w.fromMap({{"wideband_radius_khz", "500"}}, e));
+            Config g;
+            CHECK(g.antijamGainOverloads == 20 && g.quarantineVoiceGuardH == 6);
+            CHECK(g.fromMap({{"antijam_gain_overloads", "0"}, {"quarantine_voice_guard_h", "12"}}, e) && g.antijamGainOverloads == 0 && g.quarantineVoiceGuardH == 12);
+            CHECK(Config::isGlobalKey("quarantine_voice_guard_h") && !Config::isGlobalKey("antijam_gain_overloads"));
             CHECK(Config::isGlobalKey("ignore_wideband") && !Config::isGlobalKey("rule_voice_needs_speech"));
         }
         CHECK(h.fromMap({{"center_avoid_khz", "100"}}, e) && h.centerAvoidKhz == 100 && h.toMap().at("center_avoid_khz") == "100");

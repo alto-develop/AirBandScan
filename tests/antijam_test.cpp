@@ -1,5 +1,6 @@
 // Anti-jam: a raised noise floor must not open fake channels when antijam_adapt is on, and the shelf is measured.
 // Also the quarantine of steady non-voice frequencies.
+#include <chrono>
 #include "engine/freq_registry.h"
 #include "engine/gain_guard.h"
 #include "engine/quarantine.h"
@@ -115,11 +116,30 @@ int main()
         step(60, 0);   CHECK(g.level() == 1);
         // overload events count as trouble even when the shelf is low
         GainGuard h;
-        h.configure(gc);
+        GainGuardCfg g1 = gc;
+        g1.overloadsPerWindow = 5;
+        h.configure(g1);
         uint64_t ov = 0;
         bool up = false;
         for (int i = 0; i < 30; ++i) { t += 1000; ov += 1; up |= h.update(t, 0, ov); }
         CHECK(up && h.level() >= 1);
+        up = false;
+        GainGuard h2;
+        GainGuardCfg g2 = gc;
+        g2.overloadsPerWindow = 3;
+        h2.configure(g2);
+        ov = 0;
+        // sporadic bursts: an event every 3 s, with quiet seconds in between (the old per-second rule would never trigger)
+        for (int i = 0; i < 40; ++i) { t += 1000; if (i % 3 == 0) ov += 1; up |= h2.update(t, 0, ov); }
+        CHECK(up && h2.level() >= 1);
+        GainGuard h3;
+        GainGuardCfg g3 = gc;
+        g3.overloadsPerWindow = 20;
+        h3.configure(g3);
+        ov = 0;
+        up = false;
+        for (int i = 0; i < 40; ++i) { t += 1000; if (i % 3 == 0) ov += 1; up |= h3.update(t, 0, ov); }
+        CHECK(!up && h3.level() == 0);      // a few overloads are not trouble
     }
 
     // gain guard in the scanner (simulated device): the jam lasts, the gain must go down
@@ -206,6 +226,19 @@ int main()
         for (int i = 0; i < 5; ++i) q.onRecording(rec(123.0, false, 0.99), reg);   // rule voice: protected
         CHECK(!q.blocked(123.0e6));
         CHECK(q.release(120.675e6) && !q.blocked(120.675e6));
+        // real traffic seen lately (voice guard, default 6 h): the frequency is never paused
+        q.noteVoice(121.75e6, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 3600000);
+        for (int i = 0; i < 8; ++i) q.onRecording(rec(121.75, false, 0.95), reg);
+        CHECK(!q.blocked(121.75e6));
+        q.noteVoice(122.225e6, 1000);                                              // long ago: no protection
+        for (int i = 0; i < 3; ++i) q.onRecording(rec(122.225, false, 0.95), reg);
+        CHECK(q.blocked(122.225e6));
+        c.quarantineVoiceGuardH = 0;                                                // guard off: 121.75 can be paused
+        q.configure(c);
+        for (int i = 0; i < 3; ++i) q.onRecording(rec(121.75, false, 0.95), reg);
+        CHECK(q.blocked(121.75e6));
+        c.quarantineVoiceGuardH = 6;
+        q.configure(c);
         c.quarantine = false;
         q.configure(c);
         for (int i = 0; i < 5; ++i) q.onRecording(rec(124.0, false, 0.99), reg);

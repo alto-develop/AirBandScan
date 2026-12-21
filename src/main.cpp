@@ -107,6 +107,12 @@ int main(int argc, char** argv)
     app.applyLists(app.cfg);
     app.store.setAddListener([&app](const RecordingInfo& r) { app.telegram.onRecording(r); app.quarantine.onRecording(r, app.registry); });
     app.refreshReceivers(app.cfg);
+    {   // evidence of real traffic from the stored recordings, so the quarantine does not start blind
+        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const int64_t span = (int64_t)std::max(1, app.cfg.quarantineVoiceGuardH) * 3600000;
+        for (auto& r : app.store.between(nowMs - span, nowMs + 60000))
+            if (r.voice || r.doubtful || r.keep || r.manual) app.quarantine.noteVoice(r.freqHz, r.startMs);
+    }
 
     if (!app.http.start(app.cfg.httpBind, app.cfg.httpPort,
                         [&app](const HttpRequest& r) { return app.route(r); }, err))

@@ -7,12 +7,15 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
+#include <utility>
 
 struct GainGuardCfg
 {
     double triggerDb = 10;   // shelf (dB above the learned floor) that counts as "hot"
     int holdS = 60;          // hot this long before the next step down
     int recoverS = 900;      // calm this long before one step back
+    int overloadsPerWindow = 20; // that many device overload events within `holdS` count as "hot"; 0 = any new event does
     int maxLevel = 4;        // the scanner decides what a level means (dB of gain, LNA state ...)
 };
 
@@ -31,5 +34,6 @@ private:
     int level_ = 0, backoff_ = 1;
     int64_t hotSince_ = 0, calmSince_ = 0, lastChange_ = 0, lastRecover_ = 0;
     uint64_t lastOverloads_ = 0;
+    std::deque<std::pair<int64_t, uint64_t>> hist_;   // (time, overload counter) over the last holdS
     bool seen_ = false;
 };

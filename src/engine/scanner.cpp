@@ -217,6 +217,7 @@ bool Scanner::start(const Config& cfg, std::string& err)
                 GainGuardCfg gc;
                 gc.triggerDb = cfg.antijamGainTriggerDb;
                 gc.holdS = cfg.antijamGainHoldS;
+                gc.overloadsPerWindow = cfg.antijamGainOverloads;
                 gc.recoverS = cfg.antijamGainRecoverS;
                 gc.maxLevel = guardMaxLevel_;
                 guard_.reset();

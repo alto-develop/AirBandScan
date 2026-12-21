@@ -486,7 +486,10 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    `airbandscan_antijam_gain_level`, and a line in the log at every change.
 3. **Silence steady signals** (`quarantine = 1`, global, default off). A frequency that gives `quarantine_strikes` (default 3) steady non-voice
    recordings in a row is not opened for `quarantine_minutes` (default 30); the pause doubles at every repeat up to `quarantine_max_minutes`.
-   Voice, doubtful and Keep recordings clear it, and frequencies with the list rule `voice` are never silenced. Nothing is written to the lists,
+   Voice, doubtful and Keep recordings clear it, and frequencies with the list rule `voice` are never silenced. **Voice guard** (`quarantine_voice_guard_h`, global, default 6; 0 = off): a frequency
+   with a voice, doubtful, Keep or manual recording in the last N hours is never paused (a pause that is due is dropped and the strikes start over);
+   the evidence is read from the stored recordings at start. For a neighbourhood (item 4) the same applies to voice in the same channel as its centre.
+   Nothing is written to the lists,
    nothing is deleted, a restart starts clean. The pending and active pauses can be released in Settings → Anti-jam.
 4. **Ignore wideband** (`ignore_wideband = 1`, global, default off). Weak steady "ghosts" (spurs, intermodulation, one burst that opens
    several neighbouring channels at once) hardly ever repeat on the *same* frequency, so the strikes of item 3 never add up. With this option the
@@ -570,7 +573,9 @@ Ready-made alert rules are in `contrib/prometheus/alerts.yml`.
 
 **Clipping on RTL-SDR.** The 8-bit converter sits at 0 or 255 only when the input is overloaded, so the share of such samples tells it
 directly (Settings → Anti-jam shows `clip %`). A block with 0.2 % or more counts as an overload event; these events also drive the
-anti-jam gain guard (`antijam_gain`) of the RTL-SDR receivers, as the SDRplay overload reports do for the RSP1.
+anti-jam gain guard (`antijam_gain`) of the RTL-SDR receivers, as the SDRplay overload reports do for the RSP1. Overloads come in short bursts with gaps,
+so the guard counts them over the whole hold time: `antijam_gain_overloads` (default 20, per receiver) events within `antijam_gain_hold_s` count as
+trouble; 0 means that any new event does.
 
 **Speech SNR.** Every recording with speech gets `snr_db` (in the `.meta` file, on the cards as a tag): the power of the speech frames
 against the power of the carrier-up frames without speech (pauses, lead, tail) found by the VAD. On AM the audio is normalised by the

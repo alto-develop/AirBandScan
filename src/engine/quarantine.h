@@ -48,6 +48,8 @@ public:
     std::vector<Entry> list() const; // entries that are paused now or have strikes
     bool release(double freqHz);     // forget one frequency
     void clear();
+    // Evidence of real traffic (voice, doubtful, Keep, manual): also used to seed it from the stored recordings at start.
+    void noteVoice(double freqHz, int64_t whenMs);
 
     static bool isSteady(const RecordingInfo& r, double maxDurationS);
     // A weak steady recording without speech: the kind `ignore_wideband` counts.
@@ -56,6 +58,7 @@ public:
 private:
     static int64_t key(double f) { return (int64_t)(f / 1000.0 + 0.5); }
     Entry* find(int64_t k);
+    bool voiceRecently(double f, double tolHz, int64_t now) const;
     Entry* findZone(double f);
     void zoneStrike(double f, int weight, int64_t now);
     mutable std::mutex mtx_;
@@ -64,6 +67,8 @@ private:
     struct Seen { int64_t startMs, arrivedMs; std::string rx; double freqHz; bool paired; };
     std::vector<Seen> seen_;       // recent ghosts, to find ones that opened together
     std::vector<Entry> zones_;
+    int voiceGuardH_ = 6;
+    std::vector<std::pair<int64_t, int64_t>> voice_;   // (kHz, last voice time)
     int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480;
     double maxDurationS_ = 120;
     std::vector<std::pair<int64_t, Entry>> items_;

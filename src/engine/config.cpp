@@ -174,6 +174,8 @@ std::map<std::string, std::string> Config::toMap() const
     m["antijam_gain_trigger_db"] = num(antijamGainTriggerDb, 1);
     m["antijam_gain_floor_db"] = num(antijamGainFloorDb, 1);
     m["antijam_gain_step_db"] = num(antijamGainStepDb, 1);
+    m["antijam_gain_overloads"] = std::to_string(antijamGainOverloads);
+    m["quarantine_voice_guard_h"] = std::to_string(quarantineVoiceGuardH);
     m["antijam_gain_hold_s"] = std::to_string(antijamGainHoldS);
     m["antijam_gain_recover_s"] = std::to_string(antijamGainRecoverS);
     m["antijam_lna_max"] = std::to_string(antijamLnaMax);
@@ -371,6 +373,8 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "antijam_gain_trigger_db") { if (!needNum(3, 40)) return false; c.antijamGainTriggerDb = d; }
         else if (key == "antijam_gain_floor_db") { if (!needNum(1, 40)) return false; c.antijamGainFloorDb = d; }
         else if (key == "antijam_gain_step_db") { if (!needNum(1, 10)) return false; c.antijamGainStepDb = d; }
+        else if (key == "antijam_gain_overloads") { if (!needNum(0, 100000)) return false; c.antijamGainOverloads = (int)d; }
+        else if (key == "quarantine_voice_guard_h") { if (!needNum(0, 168)) return false; c.quarantineVoiceGuardH = (int)d; }
         else if (key == "antijam_gain_hold_s") { if (!needNum(5, 3600)) return false; c.antijamGainHoldS = (int)d; }
         else if (key == "antijam_gain_recover_s") { if (!needNum(30, 86400)) return false; c.antijamGainRecoverS = (int)d; }
         else if (key == "antijam_lna_max") { if (!needNum(0, 9)) return false; c.antijamLnaMax = (int)d; }
@@ -426,7 +430,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

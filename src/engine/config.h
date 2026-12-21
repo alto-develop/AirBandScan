@@ -81,6 +81,7 @@ struct Config
     double antijamGainTriggerDb = 10;   // noise shelf that counts as jamming
     double antijamGainFloorDb = 12;     // largest total reduction of gain_db / IF gain
     double antijamGainStepDb = 3;
+    int    antijamGainOverloads = 20;   // device overload events within the hold time that count as trouble (0 = any new event)
     int    antijamGainHoldS = 60;       // jamming must last this long before a step
     int    antijamGainRecoverS = 900;   // calm this long before one step back (doubles when the trouble returns)
     int    antijamLnaMax = 3;           // SDRplay: highest LNA state the guard may use (RSP1: 3)
@@ -88,6 +89,7 @@ struct Config
     int    quarantineStrikes = 3;   // such recordings in a row before the frequency is silenced
     int    quarantineMinutes = 30;  // first pause, doubled after every repeat
     int    quarantineMaxMinutes = 480;
+    int    quarantineVoiceGuardH = 6;    // global: a frequency with voice/doubtful/Keep recordings in the last N hours is never paused (0 = off)
     bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
     double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)
     double widebandMaxPeakDb = 12;       // only detections this weak (dB above noise) are swallowed; a strong call always gets through

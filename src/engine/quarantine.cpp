@@ -14,6 +14,7 @@ static int64_t nowMs()
 void Quarantine::configure(const Config& c)
 {
     std::lock_guard<std::mutex> lk(mtx_);
+    voiceGuardH_ = c.quarantineVoiceGuardH;
     exact_ = c.quarantine;
     wb_ = c.ignoreWideband;
     on_ = exact_ || wb_;
@@ -83,6 +84,7 @@ void Quarantine::zoneStrike(double f, int weight, int64_t now)
     z->strikes += weight;
     if (z->strikes >= strikes_)
     {
+        if (voiceRecently(z->freqHz, 8400.0, now)) { z->strikes = 0; return; }
         const int64_t minutes = std::min<int64_t>(maxMinutes_, (int64_t)minutes_ << std::min(z->level, 20));
         z->untilMs = now + minutes * 60000;
         z->strikes = 0;
@@ -107,8 +109,32 @@ bool Quarantine::isSteady(const RecordingInfo& r, double maxDurationS)
     return maxDurationS > 0 && r.durationMs >= maxDurationS * 1000.0 * 0.95;
 }
 
+void Quarantine::noteVoice(double f, int64_t when)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    const int64_t k = key(f);
+    for (auto& p : voice_)
+        if (p.first == k) { p.second = std::max(p.second, when); return; }
+    if (voice_.size() >= 20000)   // forget the oldest half
+    {
+        std::sort(voice_.begin(), voice_.end(), [](auto& a, auto& b) { return a.second > b.second; });
+        voice_.resize(10000);
+    }
+    voice_.push_back({k, when});
+}
+
+bool Quarantine::voiceRecently(double f, double tolHz, int64_t now) const
+{
+    if (voiceGuardH_ <= 0) return false;
+    const int64_t span = (int64_t)voiceGuardH_ * 3600000, kt = (int64_t)(tolHz / 1000.0);
+    for (auto& p : voice_)
+        if (std::llabs(p.first - key(f)) <= kt && now - p.second <= span) return true;
+    return false;
+}
+
 void Quarantine::onRecording(const RecordingInfo& r, const FreqRegistry& reg)
 {
+    if (r.voice || r.doubtful || r.keep || r.manual) noteVoice(r.freqHz, nowMs());
     std::lock_guard<std::mutex> lk(mtx_);
     if (!on_) return;
     const int64_t k = key(r.freqHz), now = nowMs();
@@ -149,6 +175,11 @@ void Quarantine::onRecording(const RecordingInfo& r, const FreqRegistry& reg)
     if (e->untilMs > now) return;
     if (++e->strikes >= strikes_)
     {
+        if (voiceRecently(r.freqHz, 1000.0, now))   // real traffic here lately: never silence it
+        {
+            e->strikes = 0;
+            return;
+        }
         const int64_t minutes = std::min<int64_t>(maxMinutes_, (int64_t)minutes_ << std::min(e->level, 20));
         e->untilMs = now + minutes * 60000;
         e->strikes = 0;
@@ -181,5 +212,5 @@ void Quarantine::clear()
     std::lock_guard<std::mutex> lk(mtx_);
     items_.clear();
     zones_.clear();
-    seen_.clear();
+    seen_.clear();   // the voice evidence stays
 }

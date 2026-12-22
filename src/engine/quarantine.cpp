@@ -123,6 +123,13 @@ void Quarantine::noteVoice(double f, int64_t when)
     voice_.push_back({k, when});
 }
 
+bool Quarantine::coincidenceRecent(const std::string& rx, int64_t withinMs) const
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    auto it = coinc_.find(rx);
+    return it != coinc_.end() && nowMs() - it->second <= withinMs;
+}
+
 bool Quarantine::voiceRecently(double f, double tolHz, int64_t now) const
 {
     if (voiceGuardH_ <= 0) return false;
@@ -158,6 +165,7 @@ void Quarantine::onRecording(const RecordingInfo& r, const FreqRegistry& reg)
             if (x.rx == r.rx && std::llabs(x.startMs - r.startMs) <= 300 && std::fabs(x.freqHz - r.freqHz) >= 2000.0 && std::fabs(x.freqHz - r.freqHz) <= 200000.0)
             {
                 weight = 2;
+                coinc_[r.rx] = now;
                 if (!x.paired) { x.paired = true; zoneStrike(x.freqHz, 1, now); }
                 break;
             }

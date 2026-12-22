@@ -183,6 +183,10 @@ std::map<std::string, std::string> Config::toMap() const
     m["quarantine_strikes"] = std::to_string(quarantineStrikes);
     m["quarantine_minutes"] = std::to_string(quarantineMinutes);
     m["quarantine_max_minutes"] = std::to_string(quarantineMaxMinutes);
+    m["sensor_id"] = sensorId;
+    m["antenna"] = antenna;
+    m["filter"] = filter;
+    m["site"] = site;
     m["lists_in_ranges"] = listsInRanges ? "1" : "0";
     m["ignore_wideband"] = ignoreWideband ? "1" : "0";
     m["wideband_radius_khz"] = num(widebandRadiusKhz, 0);
@@ -385,6 +389,18 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "quarantine_max_minutes") { if (!needNum(1, 10080)) return false; c.quarantineMaxMinutes = (int)d; }
         else if (key == "ignore_wideband") c.ignoreWideband = toBool(v);
         else if (key == "lists_in_ranges") c.listsInRanges = toBool(v);
+        else if (key == "sensor_id")
+        {
+            bool ok = v.size() <= 64;
+            for (char ch : v) ok = ok && ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-');
+            if (!ok) { err = "sensor_id: lower-case letters, digits, _ and - only (at most 64), e.g. abs_node01_hf_rsp1"; return false; }
+            c.sensorId = v;
+        }
+        else if (key == "antenna" || key == "filter" || key == "site")
+        {
+            if (v.size() > 80) { err = key + ": at most 80 characters"; return false; }
+            (key == "antenna" ? c.antenna : key == "filter" ? c.filter : c.site) = v;
+        }
         else if (key == "wideband_radius_khz") { if (!needNum(5, 100)) return false; c.widebandRadiusKhz = d; }
         else if (key == "wideband_max_peak_db") { if (!needNum(3, 30)) return false; c.widebandMaxPeakDb = d; }
         else if (key == "rule_voice_needs_speech") c.ruleVoiceNeedsSpeech = toBool(v);
@@ -432,7 +448,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

@@ -35,6 +35,11 @@ int main()
             CHECK(w.fromMap({{"ignore_wideband", "1"}, {"wideband_radius_khz", "40"}, {"wideband_max_peak_db", "10"}, {"rule_voice_needs_speech", "1"}}, e) &&
                   w.ignoreWideband && w.widebandRadiusKhz == 40 && w.widebandMaxPeakDb == 10 && w.ruleVoiceNeedsSpeech && w.toMap().at("ignore_wideband") == "1");
             CHECK(!w.fromMap({{"wideband_radius_khz", "500"}}, e));
+            Config id;
+            CHECK(id.fromMap({{"sensor_id", "abs_node01_hf_rsp1"}, {"antenna", "loop 5-30 MHz"}, {"filter", "none"}, {"site", "roof"}}, e) &&
+                  id.sensorId == "abs_node01_hf_rsp1" && id.antenna == "loop 5-30 MHz" && id.site == "roof" && id.toMap().at("sensor_id") == "abs_node01_hf_rsp1");
+            CHECK(!id.fromMap({{"sensor_id", "Abs Node"}}, e) && !id.fromMap({{"sensor_id", std::string(65, 'a')}}, e));
+            CHECK(Config::isGlobalKey("site") && !Config::isGlobalKey("sensor_id"));
             Config g;
             CHECK(!g.listsInRanges && g.fromMap({{"lists_in_ranges", "1"}}, e) && g.listsInRanges && g.toMap().at("lists_in_ranges") == "1");
             CHECK(g.antijamGainOverloads == 20 && g.quarantineVoiceGuardH == 6);

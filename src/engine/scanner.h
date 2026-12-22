@@ -78,6 +78,13 @@ public:
         uint64_t detections = 0;
         double framesPerSec = 0;
         int64_t startedMs = 0;
+        // for /api/interference
+        std::string sensorId, antenna, filter, site;
+        double gainDb = -1, ppm = 0, converterMhz = 0;
+        int64_t gainChangedMs = 0;       // last change of the gain by the guard
+        int64_t lastOverloadMs = 0;      // last time the overload counter grew
+        uint64_t overloadsLastMin = 0;
+        int overloadsThreshold = 1;      // events per minute that count as trouble
     };
 
     struct Spectrum
@@ -164,6 +171,8 @@ private:
     void guardApply(int level);
     GainGuard guard_;
     int64_t guardLast_ = 0;
+    std::deque<std::pair<int64_t, uint64_t>> ovHist_;
+    uint64_t lastOv_ = 0;
     int guardMaxLevel_ = 0, guardLnaSteps_ = 0, guardBaseIfgr_ = 0, guardBaseLna_ = 0;
     bool guardOn_ = false;
     Config cfg_;

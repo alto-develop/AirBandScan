@@ -304,6 +304,31 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
   but skips what is already listed.
 * The Voice page can be browsed by **day** and **frequency** with pages instead of an ever-growing list.
 
+### State of the radio environment for other programs (`/api/interference`)
+
+A read-only JSON endpoint for programs that combine several sources, such as RF Analytics Hub. Per receiver (one sensor each):
+`sensor_id`, `band` (HF/VHF/UHF), `range_mhz`, `calibration_profile` (e.g. `g29.7_ppm0_conv0.000_discone_vhf_fm_notch`: it changes when the
+gain, ppm, converter, antenna or filter change, so an old baseline is not mixed with a new one), `metadata` (device, antenna, filter, gain, ppm,
+converter, sample rate), `state` (`normal` / `suspected` / `unknown`), `data_validity` (`valid` / `degraded` / `invalid`),
+`measurement_quality` (score, gain level, `overload_detected`, `adc_clipping_pct`, notes), `metrics` (`noise_floor_delta_db` = the noise shelf of
+the anti-jam measurement, its maximum over the windows, `wideband_coincidence`, overload counters, number of silenced frequencies) and
+`interference` (`suspected`, `reasons`, the silenced frequencies/neighbourhoods).
+
+Honest states: while the receiver is not running, or for 30 s after the start and 60 s after the gain guard changed the gain, `data_validity` is
+`invalid`/`degraded` and `state` is `unknown`, never `normal`. `suspected` needs at least one reason: `noise_shelf` (>= 6 dB),
+`gain_reduced`, `overloads` (at least `antijam_gain_overloads` per minute), `wideband_coincidence` (two ghosts opened together within the last
+5 minutes; needs `ignore_wideband = 1`, see `coincidence_enabled`) or `silenced_frequencies`. Levels are relative (dB above the learned noise),
+not absolute power. Settings (per receiver unless noted):
+
+```
+sensor_id = abs_node01_hf_rsp1   ; lower case, digits, _ and -; empty = abs_<receiver name>
+antenna = loop_5_30mhz           ; free text, only reported
+filter = none
+site = site01_roof               ; global
+```
+
+The web port has no password: do not expose it to the Internet.
+
 ### Extra classifier features (recorded, not used for the decision)
 
 Every recording also stores three measurements in its `.meta` and API record: `hf_ratio` (share of audio energy

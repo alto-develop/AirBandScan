@@ -20,6 +20,7 @@
 #include "engine/recording_store.h"
 
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -50,6 +51,9 @@ public:
     void clear();
     // Evidence of real traffic (voice, doubtful, Keep, manual): also used to seed it from the stored recordings at start.
     void noteVoice(double freqHz, int64_t whenMs);
+    // ignore_wideband: did two ghosts open together on this receiver within the last `withinMs`?
+    bool coincidenceRecent(const std::string& rx, int64_t withinMs) const;
+    bool widebandEnabled() const { std::lock_guard<std::mutex> lk(mtx_); return wb_; }
 
     static bool isSteady(const RecordingInfo& r, double maxDurationS);
     // A weak steady recording without speech: the kind `ignore_wideband` counts.
@@ -67,6 +71,7 @@ private:
     struct Seen { int64_t startMs, arrivedMs; std::string rx; double freqHz; bool paired; };
     std::vector<Seen> seen_;       // recent ghosts, to find ones that opened together
     std::vector<Entry> zones_;
+    std::map<std::string, int64_t> coinc_;   // receiver -> last time two ghosts opened together
     int voiceGuardH_ = 6;
     std::vector<std::pair<int64_t, int64_t>> voice_;   // (kHz, last voice time)
     int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480;

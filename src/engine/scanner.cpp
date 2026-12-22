@@ -344,6 +344,24 @@ bool Scanner::start(const Config& cfg, std::string& err)
         status_.windowReady.assign(windows_.size(), false);
         status_.windowJam.assign(windows_.size(), 0.f);
         status_.startedMs = nowMs();
+        {
+            std::string id = cfg.sensorId;
+            if (id.empty())
+            {
+                id = "abs_";
+                for (char ch : cfg.receiverName) id += ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) ? ch : (ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : '_';
+            }
+            status_.sensorId = id;
+        }
+        status_.antenna = cfg.antenna;
+        status_.filter = cfg.filter;
+        status_.site = cfg.site;
+        status_.gainDb = cfg.gainDb;
+        status_.ppm = cfg.ppm;
+        status_.converterMhz = cfg.converterHz / 1e6;
+        status_.overloadsThreshold = cfg.antijamGainOverloads > 0 ? cfg.antijamGainOverloads : 1;
+        ovHist_.clear();
+        lastOv_ = 0;
         spec_ = Spectrum{};
         hist_.assign(windows_.size(), History{});
     }
@@ -848,14 +866,25 @@ void Scanner::guardApply(int level)
     std::lock_guard<std::mutex> lk(snapMtx_);
     status_.gainLevel = level;
     status_.gainText = text;
+    status_.gainChangedMs = nowMs();
 }
 
 void Scanner::guardTick()
 {
-    if (!guardOn_) return;
+    if (!src_) return;
     const int64_t now = nowMs();
     if (now - guardLast_ < 1000) return;
     guardLast_ = now;
+    {   // overload bookkeeping (also reported without the guard)
+        const uint64_t ov = src_->overloads();
+        std::lock_guard<std::mutex> lk(snapMtx_);
+        ovHist_.push_back({now, ov});
+        while (ovHist_.size() > 1 && now - ovHist_.front().first > 60000) ovHist_.pop_front();
+        status_.overloadsLastMin = ov - ovHist_.front().second;
+        if (ov > lastOv_) status_.lastOverloadMs = now;
+        lastOv_ = ov;
+    }
+    if (!guardOn_) return;
     double jam = 0;
     {
         std::lock_guard<std::mutex> lk(snapMtx_);

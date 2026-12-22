@@ -90,6 +90,10 @@ struct Config
     int    quarantineMinutes = 30;  // first pause, doubled after every repeat
     int    quarantineMaxMinutes = 480;
     bool   listsInRanges = false;        // per receiver, lists mode: scan only the list frequencies inside `ranges`
+    // Identity of this receiver for /api/interference (RF Analytics Hub): sensor_id, antenna, filter per receiver, site global.
+    std::string sensorId;                // empty = "abs_" + receiver name
+    std::string antenna, filter;         // free text, only reported
+    std::string site;                    // global: where the station stands
     int    quarantineVoiceGuardH = 6;    // global: a frequency with voice/doubtful/Keep recordings in the last N hours is never paused (0 = off)
     bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
     double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)

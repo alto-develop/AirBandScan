@@ -108,11 +108,99 @@ bool App::startActive(std::string& err)
     return mode == "satellite" ? startSat(err) : startScanner(err);
 }
 
+std::vector<HubSensor> App::hubSensors()
+{
+    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    auto ents = quarantine.list();
+    Config g;
+    {
+        std::lock_guard<std::mutex> lk(cfgMtx);
+        g = cfg;
+    }
+    std::vector<HubSensor> out;
+    std::lock_guard<std::mutex> lk(rxMtx);
+    for (auto& r : rxs)
+    {
+        Scanner::Status s = r->sc->status();
+        Config rc;
+        std::string e;
+        if (!g.forReceiver(r->name, rc, e)) rc = g;
+        HubSensor h;
+        h.sensorId = s.sensorId.empty() ? "abs_" + r->name : s.sensorId;
+        h.receiver = r->name;
+        h.device = s.device;
+        h.hardwareProfile = !rc.hardwareProfile.empty() ? rc.hardwareProfile : rc.device == "rtlsdr" ? "rtlsdr" : rc.device == "sdrplay" ? "sdrplay" : rc.device;
+        h.antenna = s.antenna;
+        h.filter = s.filter;
+        h.site = s.site.empty() ? g.site : s.site;
+        h.independenceGroup = !rc.independenceGroup.empty() ? rc.independenceGroup : h.site.empty() ? "abs_station" : h.site;   // by default one antenna chain per site: not independent
+        h.physicalDeviceId = !rc.deviceSerial.empty() ? rc.device + "_" + rc.deviceSerial : rc.device + "_" + std::to_string(rc.deviceIndex);
+        h.gainDb = s.gainDb;
+        h.ppm = s.ppm;
+        h.converterMhz = s.converterMhz;
+        h.fs = s.fs;
+        float mx = 0;
+        for (float v : s.windowJam) mx = std::max(mx, v);
+        double lo = 1e18, hi = 0;
+        for (auto& w : s.windows) { lo = std::min(lo, w.lo); hi = std::max(hi, w.hi); }
+        const bool haveWin = !s.windows.empty();
+        const double mid = haveWin ? (lo + hi) / 2 : 0;
+        h.band = !haveWin ? "" : mid < 30e6 ? "HF" : mid < 300e6 ? "VHF" : mid < 1e9 ? "UHF" : "L-Band";
+        h.loMhz = haveWin ? lo / 1e6 : 0;
+        h.hiMhz = haveWin ? hi / 1e6 : 0;
+        int paused = 0;
+        std::ostringstream zs;
+        zs << '[';
+        for (auto& en : ents)
+        {
+            if (en.untilMs <= now) continue;
+            bool in = false;
+            for (auto& w : s.windows) in = in || (en.freqHz >= w.lo && en.freqHz <= w.hi);
+            if (!in) continue;
+            zs << (paused ? "," : "") << "{\"freq_mhz\":" << fmt(en.freqHz / 1e6, 4) << ",\"radius_khz\":" << fmt(en.radiusHz / 1e3, 0)
+               << ",\"kind\":\"" << (en.radiusHz > 0 ? "neighbourhood" : "frequency") << "\",\"left_s\":" << (en.untilMs - now) / 1000 << '}';
+            ++paused;
+        }
+        zs << ']';
+        h.silencedJson = zs.str();
+        h.silenced = paused;
+        const bool settling = s.running && ((s.gainChangedMs && now - s.gainChangedMs < 60000) || now - s.startedMs < 30000);
+        h.overloadRecent = s.lastOverloadMs && now - s.lastOverloadMs < 60000;
+        h.coincidence = quarantine.coincidenceRecent(r->name, 300000);
+        h.running = s.running;
+        if (mx >= 6.0f) h.reasons.push_back("noise_shelf");
+        if (s.gainLevel > 0) h.reasons.push_back("gain_reduced");
+        if (s.overloadsLastMin >= (uint64_t)s.overloadsThreshold) h.reasons.push_back("overloads");
+        if (h.coincidence) h.reasons.push_back("wideband_coincidence");
+        if (paused) h.reasons.push_back("silenced_frequencies");
+        h.validity = !s.running || !s.error.empty() ? "invalid" : settling ? "degraded" : "valid";
+        h.state = h.validity != "valid" ? "unknown" : h.reasons.empty() ? "normal" : "suspected";
+        h.score = h.validity == "invalid" ? 0.0 : settling ? 0.15 : h.overloadRecent ? 0.6 : 1.0;
+        h.notes = !s.running ? "not_running" : settling ? ((s.gainChangedMs && now - s.gainChangedMs < 60000) ? "gain_settling" : "starting") : h.overloadRecent ? "overloads_recent" : "";
+        h.gainNote = s.gainText;
+        h.gainLevel = s.gainLevel;
+        h.jam = s.jamDb;
+        h.jamMax = mx;
+        h.clipPct = s.clipRatio < 0 ? -1 : s.clipRatio * 100.0;
+        h.overloadsTotal = s.overloads;
+        h.overloadsMin = s.overloadsLastMin;
+        char prof[200];
+        std::snprintf(prof, sizeof prof, "g%s_ppm%s_conv%s_%s_%s", s.gainDb < 0 ? "auto" : fmt(s.gainDb, 1).c_str(), fmt(s.ppm, 0).c_str(), fmt(s.converterMhz, 3).c_str(),
+                      s.antenna.empty() ? "noant" : s.antenna.c_str(), s.filter.empty() ? "nofilter" : s.filter.c_str());
+        h.calibration = prof;
+        for (char& ch : h.calibration)
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) ch = '_';
+        out.push_back(h);
+    }
+    return out;
+}
+
 void App::applyLists(const Config& c)
 {
     registry.setDir(c.listsDir);
     registry.setActive(c.activeLists);
     telegram.configure(c);
+    hub.configure(c);
     quarantine.configure(c);
     icecast.configure(c);
     exporter.configure(c);
@@ -1027,89 +1115,56 @@ HttpResponse App::route(const HttpRequest& req)
     if (p == "/api/interference")
     {
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        auto iso = [](int64_t ms) {
-            std::time_t t = (std::time_t)(ms / 1000);
-            std::tm g{};
-            gmtime_r(&t, &g);
-            char b[40];
-            std::snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02dZ", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec);
-            return std::string(b);
-        };
-        auto ents = quarantine.list();
         std::string site;
         {
             std::lock_guard<std::mutex> l2(cfgMtx);
             site = cfg.site;
         }
         std::ostringstream o;
-        o << "{\"schema\":\"airbandscan.interference/1\",\"timestamp\":" << jsonEscape(iso(now)) << ",\"site\":" << jsonEscape(site)
+        o << "{\"schema\":\"airbandscan.interference/1\",\"timestamp\":" << jsonEscape(HubReporter::isoTime(now)) << ",\"site\":" << jsonEscape(site)
           << ",\"valid_for_sec\":10,\"coincidence_enabled\":" << (quarantine.widebandEnabled() ? "true" : "false") << ",\"sensors\":[";
+        bool f1 = true;
+        for (auto& s : hubSensors())
         {
-            std::lock_guard<std::mutex> lk(rxMtx);
-            bool f1 = true;
-            for (auto& r : rxs)
-            {
-                Scanner::Status s = r->sc->status();
-                float mx = 0;
-                for (float v : s.windowJam) mx = std::max(mx, v);
-                double lo = 1e18, hi = 0;
-                for (auto& w : s.windows) { lo = std::min(lo, w.lo); hi = std::max(hi, w.hi); }
-                const bool haveWin = !s.windows.empty();
-                const double mid = haveWin ? (lo + hi) / 2 : 0;
-                const char* band = !haveWin ? "unknown" : mid < 30e6 ? "HF" : mid < 300e6 ? "VHF" : mid < 1e9 ? "UHF" : "L-Band";
-                int paused = 0;
-                std::ostringstream zs;
-                for (auto& e : ents)
-                {
-                    if (e.untilMs <= now) continue;
-                    bool in = false;
-                    for (auto& w : s.windows) in = in || (e.freqHz >= w.lo && e.freqHz <= w.hi);
-                    if (!in) continue;
-                    zs << (paused ? "," : "") << "{\"freq_mhz\":" << fmt(e.freqHz / 1e6, 4) << ",\"radius_khz\":" << fmt(e.radiusHz / 1e3, 0)
-                       << ",\"kind\":\"" << (e.radiusHz > 0 ? "neighbourhood" : "frequency") << "\",\"left_s\":" << (e.untilMs - now) / 1000 << '}';
-                    ++paused;
-                }
-                const bool settling = s.running && ((s.gainChangedMs && now - s.gainChangedMs < 60000) || now - s.startedMs < 30000);
-                const bool ovRecent = s.lastOverloadMs && now - s.lastOverloadMs < 60000;
-                const bool coinc = quarantine.coincidenceRecent(r->name, 300000);
-                std::vector<std::string> why;
-                if (mx >= 6.0f) why.push_back("noise_shelf");
-                if (s.gainLevel > 0) why.push_back("gain_reduced");
-                if (s.overloadsLastMin >= (uint64_t)s.overloadsThreshold) why.push_back("overloads");
-                if (coinc) why.push_back("wideband_coincidence");
-                if (paused) why.push_back("silenced_frequencies");
-                const char* validity = !s.running || !s.error.empty() ? "invalid" : settling ? "degraded" : "valid";
-                const char* state = std::string(validity) != "valid" ? "unknown" : why.empty() ? "normal" : "suspected";
-                const double score = std::string(validity) == "invalid" ? 0.0 : settling ? 0.15 : ovRecent ? 0.6 : 1.0;
-                std::string note = !s.running ? "not_running" : settling ? ((s.gainChangedMs && now - s.gainChangedMs < 60000) ? "gain_settling" : "starting") : ovRecent ? "overloads_recent" : "";
-                char prof[160];
-                std::snprintf(prof, sizeof prof, "g%s_ppm%s_conv%s_%s_%s", s.gainDb < 0 ? "auto" : fmt(s.gainDb, 1).c_str(), fmt(s.ppm, 0).c_str(),
-                              fmt(s.converterMhz, 3).c_str(), s.antenna.empty() ? "noant" : s.antenna.c_str(), s.filter.empty() ? "nofilter" : s.filter.c_str());
-                std::string profile = prof;
-                for (char& ch : profile)
-                    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-')) ch = '_';
-                if (!f1) o << ',';
-                f1 = false;
-                o << "{\"sensor_id\":" << jsonEscape(s.sensorId) << ",\"receiver\":" << jsonEscape(r->name) << ",\"source_app\":\"AirBandScan\",\"sensor_type\":\"sdr\""
-                  << ",\"band\":\"" << band << "\",\"range_mhz\":[" << (haveWin ? fmt(lo / 1e6, 4) : "0") << ',' << (haveWin ? fmt(hi / 1e6, 4) : "0") << ']'
-                  << ",\"calibration_profile\":" << jsonEscape(profile)
-                  << ",\"metadata\":{\"device\":" << jsonEscape(s.device) << ",\"antenna\":" << jsonEscape(s.antenna) << ",\"filter\":" << jsonEscape(s.filter)
-                  << ",\"gain_db\":" << (s.gainDb < 0 ? "null" : fmt(s.gainDb, 1)) << ",\"ppm\":" << fmt(s.ppm, 1) << ",\"converter_mhz\":" << fmt(s.converterMhz, 3)
-                  << ",\"sample_rate_hz\":" << fmt(s.fs, 0) << '}'
-                  << ",\"state\":\"" << state << "\",\"data_validity\":\"" << validity << "\""
-                  << ",\"measurement_quality\":{\"score\":" << fmt(score, 2) << ",\"gain_level\":" << s.gainLevel << ",\"gain_note\":" << jsonEscape(s.gainText)
-                  << ",\"overload_detected\":" << (ovRecent ? "true" : "false") << ",\"adc_clipping_pct\":" << (s.clipRatio < 0 ? "null" : fmt(s.clipRatio * 100.0, 3))
-                  << ",\"notes\":" << jsonEscape(note) << '}'
-                  << ",\"metrics\":{\"noise_floor_delta_db\":" << fmt(s.jamDb, 1) << ",\"noise_floor_delta_max_db\":" << fmt(mx, 1)
-                  << ",\"wideband_coincidence\":" << (coinc ? "true" : "false") << ",\"overloads_total\":" << s.overloads << ",\"overloads_last_min\":" << s.overloadsLastMin
-                  << ",\"silenced_frequencies\":" << paused << '}'
-                  << ",\"interference\":{\"suspected\":" << (std::string(state) == "suspected" ? "true" : "false") << ",\"reasons\":[";
-                for (size_t i = 0; i < why.size(); ++i) o << (i ? "," : "") << '"' << why[i] << '"';
-                o << "],\"silenced\":[" << zs.str() << "]}}";
-            }
+            if (!f1) o << ',';
+            f1 = false;
+            o << "{\"sensor_id\":" << jsonEscape(s.sensorId) << ",\"receiver\":" << jsonEscape(s.receiver) << ",\"source_app\":\"AirBandScan\",\"sensor_type\":\"sdr\""
+              << ",\"hardware_profile\":" << jsonEscape(s.hardwareProfile) << ",\"independence_group\":" << jsonEscape(s.independenceGroup)
+              << ",\"band\":" << jsonEscape(s.band.empty() ? "unknown" : s.band) << ",\"range_mhz\":[" << fmt(s.loMhz, 4) << ',' << fmt(s.hiMhz, 4) << ']'
+              << ",\"calibration_profile\":" << jsonEscape(s.calibration)
+              << ",\"metadata\":{\"device\":" << jsonEscape(s.device) << ",\"antenna\":" << jsonEscape(s.antenna) << ",\"filter\":" << jsonEscape(s.filter)
+              << ",\"gain_db\":" << (s.gainDb < 0 ? "null" : fmt(s.gainDb, 1)) << ",\"ppm\":" << fmt(s.ppm, 1) << ",\"converter_mhz\":" << fmt(s.converterMhz, 3)
+              << ",\"sample_rate_hz\":" << fmt(s.fs, 0) << '}'
+              << ",\"state\":" << jsonEscape(s.state) << ",\"data_validity\":" << jsonEscape(s.validity)
+              << ",\"measurement_quality\":{\"score\":" << fmt(s.score, 2) << ",\"gain_level\":" << s.gainLevel << ",\"gain_note\":" << jsonEscape(s.gainNote)
+              << ",\"overload_detected\":" << (s.overloadRecent ? "true" : "false") << ",\"adc_clipping_pct\":" << (s.clipPct < 0 ? "null" : fmt(s.clipPct, 3))
+              << ",\"notes\":" << jsonEscape(s.notes) << '}'
+              << ",\"metrics\":{\"noise_floor_delta_db\":" << fmt(s.jam, 1) << ",\"noise_floor_delta_max_db\":" << fmt(s.jamMax, 1)
+              << ",\"wideband_coincidence\":" << (s.coincidence ? "true" : "false") << ",\"overloads_total\":" << s.overloadsTotal << ",\"overloads_last_min\":" << s.overloadsMin
+              << ",\"silenced_frequencies\":" << s.silenced << '}'
+              << ",\"interference\":{\"suspected\":" << (s.state == "suspected" ? "true" : "false") << ",\"reasons\":[";
+            for (size_t i = 0; i < s.reasons.size(); ++i) o << (i ? "," : "") << '"' << s.reasons[i] << '"';
+            o << "],\"silenced\":" << s.silencedJson << "}}";
         }
         o << "]}";
         return HttpResponse::json(o.str());
+    }
+    if (p == "/api/hub")
+    {
+        auto t = hub.stats();
+        std::ostringstream o;
+        o << "{\"enabled\":" << (t.enabled ? 1 : 0) << ",\"url\":" << jsonEscape(t.url) << ",\"lastOk\":" << t.lastOkMs << ",\"lastTry\":" << t.lastTryMs
+          << ",\"sent\":" << t.sent << ",\"failed\":" << t.failed << ",\"error\":" << jsonEscape(t.lastError) << ",\"version\":" << jsonEscape(t.hubVersion)
+          << ",\"auth\":" << (t.authEnabled ? 1 : 0) << ",\"sensors\":[";
+        for (size_t i = 0; i < t.sensors.size(); ++i) o << (i ? "," : "") << "{\"id\":" << jsonEscape(t.sensors[i].first) << ",\"status\":" << jsonEscape(t.sensors[i].second) << '}';
+        o << "]}";
+        return HttpResponse::json(o.str());
+    }
+    if (p == "/api/hub/test" && post)
+    {
+        std::string info;
+        const std::string e = hub.test(info);
+        return HttpResponse::json(std::string("{\"ok\":") + (e.empty() ? "1" : "0") + ",\"info\":" + jsonEscape(info) + ",\"error\":" + jsonEscape(e) + "}");
     }
     if (p == "/api/antijam/release" && post)
     {
@@ -1306,7 +1361,7 @@ HttpResponse App::route(const HttpRequest& req)
                 c = cfg;
             }
             auto form = req.form();
-            for (const char* secret : {"telegram_token", "icecast_password", "telegram_proxy"})   // the page never sees secrets
+            for (const char* secret : {"telegram_token", "icecast_password", "telegram_proxy", "hub_token"})   // the page never sees secrets
                 if (form[secret] == "********") form.erase(secret);
             if (!c.fromMap(form, err)) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
             {
@@ -1336,7 +1391,7 @@ HttpResponse App::route(const HttpRequest& req)
         {
             if (!first) o << ',';
             first = false;
-            o << jsonEscape(k) << ':' << jsonEscape((k == "telegram_token" || k == "icecast_password" || (k == "telegram_proxy" && v.find('@') != std::string::npos)) && !v.empty() ? "********" : v);
+            o << jsonEscape(k) << ':' << jsonEscape((k == "telegram_token" || k == "icecast_password" || k == "hub_token" || (k == "telegram_proxy" && v.find('@') != std::string::npos)) && !v.empty() ? "********" : v);
         }
         o << "},\"devices\":" << deviceTypes() << ",\"mp3\":" << jsonEscape(mp3Backend()) << '}';
         return HttpResponse::json(o.str());

@@ -75,6 +75,7 @@ add_executable(airbandscan
     src/engine/freq_registry.cpp
     src/notify/telegram.cpp
     src/notify/icecast.cpp
+    src/notify/hub.cpp
     src/export/zip_writer.cpp
     src/export/exporter.cpp
     src/adsb/adsb.cpp
@@ -233,6 +234,11 @@ target_link_libraries(config_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 # Classifier features on synthetic audio: ninja -C build classifier_test && ./build/classifier_test
 add_executable(classifier_test EXCLUDE_FROM_ALL tests/classifier_test.cpp src/engine/classifier.cpp)
 target_include_directories(classifier_test PRIVATE src)
+
+# RF Analytics Hub push (fake Hub): ninja -C build hub_test && ./build/hub_test
+add_executable(hub_test EXCLUDE_FROM_ALL tests/hub_test.cpp src/notify/hub.cpp src/engine/config.cpp src/sdr/rtl_tcp_source.cpp src/util/log.cpp)
+target_include_directories(hub_test PRIVATE src third_party)
+target_link_libraries(hub_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
 # Telegram pieces (filter, caption, quoting, spectrogram, fake server): ninja -C build telegram_test && ./build/telegram_test
 add_executable(telegram_test EXCLUDE_FROM_ALL tests/telegram_test.cpp src/notify/telegram.cpp src/engine/freq_registry.cpp

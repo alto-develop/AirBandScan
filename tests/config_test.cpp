@@ -40,6 +40,11 @@ int main()
                   id.sensorId == "abs_node01_hf_rsp1" && id.antenna == "loop 5-30 MHz" && id.site == "roof" && id.toMap().at("sensor_id") == "abs_node01_hf_rsp1");
             CHECK(!id.fromMap({{"sensor_id", "Abs Node"}}, e) && !id.fromMap({{"sensor_id", std::string(65, 'a')}}, e));
             CHECK(Config::isGlobalKey("site") && !Config::isGlobalKey("sensor_id"));
+            Config hb;
+            CHECK(!hb.hubEnabled && hb.hubIntervalS == 10 && hb.fromMap({{"hub_enabled", "1"}, {"hub_url", "http://192.168.1.10:8084"}, {"hub_token", "t"}, {"hub_interval_s", "30"},
+                  {"independence_group", "roof_a"}, {"hardware_profile", "sdrplay_rsp1"}}, e) && hb.hubEnabled && hb.hubUrl == "http://192.168.1.10:8084" && hb.hubIntervalS == 30 && hb.independenceGroup == "roof_a");
+            CHECK(!hb.fromMap({{"hub_url", "ftp://x"}}, e) && !hb.fromMap({{"hub_url", "http://a b"}}, e) && !hb.fromMap({{"hub_interval_s", "1"}}, e) && !hb.fromMap({{"independence_group", "a b"}}, e));
+            CHECK(Config::isGlobalKey("hub_token") && !Config::isGlobalKey("independence_group"));
             Config g;
             CHECK(!g.listsInRanges && g.fromMap({{"lists_in_ranges", "1"}}, e) && g.listsInRanges && g.toMap().at("lists_in_ranges") == "1");
             CHECK(g.antijamGainOverloads == 20 && g.quarantineVoiceGuardH == 6);

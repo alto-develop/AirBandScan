@@ -94,6 +94,13 @@ struct Config
     std::string sensorId;                // empty = "abs_" + receiver name
     std::string antenna, filter;         // free text, only reported
     std::string site;                    // global: where the station stands
+    std::string independenceGroup;       // receivers on one antenna/amplifier/splitter share a group (default: the site)
+    std::string hardwareProfile;         // reported to the Hub (default: from the device)
+    // RF Analytics Hub (global, off by default)
+    bool        hubEnabled = false;
+    std::string hubUrl;                  // e.g. http://192.168.1.10:8084
+    std::string hubToken;                // optional Bearer token
+    int         hubIntervalS = 10;
     int    quarantineVoiceGuardH = 6;    // global: a frequency with voice/doubtful/Keep recordings in the last N hours is never paused (0 = off)
     bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
     double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)

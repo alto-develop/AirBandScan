@@ -329,6 +329,19 @@ site = site01_roof               ; global
 
 The web port has no password: do not expose it to the Internet.
 
+#### Push to the RF Analytics Hub (optional)
+
+With `hub_enabled = 1` and `hub_url = http://HOST:8084` (Settings → RF Analytics Hub, `hub_token` if the Hub has authorization, `hub_interval_s` 5–300,
+default 10) every receiver is registered in the Hub as a sensor (`/api/v1/sensors/register`, again when its `calibration_profile` changes) and sends
+a telemetry packet (`/api/v1/telemetry`) every interval and at once when its state changes, plus a heartbeat in between. The packet holds the
+range as `frequency_mhz` / `bandwidth_khz` / `freq_low_mhz` / `freq_high_mhz`, `measurement_quality`, `data_validity` and in `metrics`: the state,
+`noise_floor_delta_db`, `wideband_coincidence`, overload counters and the reasons. Receivers behind one antenna, amplifier or splitter see the same
+interference and must not confirm each other: they share `independence_group` (per receiver; by default the `site`, so all receivers of the site are
+one group; give a receiver its own value only if it has its own antenna chain). `hardware_profile` (default `rtlsdr` / `sdrplay`) is the sensor
+profile name in the Hub. Settings → RF Analytics Hub has a *Test connection* button. The token is stored in `airband.conf`, never shown by the web
+interface and sent in a curl config file, not on a command line. A Hub that is down is retried with a growing pause and never disturbs the
+scanner. Test: `ninja -C build hub_test && ./build/hub_test`.
+
 ### Extra classifier features (recorded, not used for the decision)
 
 Every recording also stores three measurements in its `.meta` and API record: `hf_ratio` (share of audio energy

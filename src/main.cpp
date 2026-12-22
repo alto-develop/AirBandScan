@@ -106,6 +106,8 @@ int main(int argc, char** argv)
     app.setStoreRoots(app.cfg);
     app.applyLists(app.cfg);
     app.store.setAddListener([&app](const RecordingInfo& r) { app.telegram.onRecording(r); app.quarantine.onRecording(r, app.registry); });
+    app.hub.setProvider([&app] { return app.hubSensors(); });
+    app.hub.configure(app.cfg);
     app.refreshReceivers(app.cfg);
     {   // evidence of real traffic from the stored recordings, so the quarantine does not start blind
         const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();

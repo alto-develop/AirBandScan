@@ -7,6 +7,7 @@
 #include "adsb/adsb.h"
 #include "export/exporter.h"
 #include "notify/icecast.h"
+#include "notify/hub.h"
 #include "notify/telegram.h"
 #include "engine/recording_store.h"
 #include "engine/scanner.h"
@@ -40,6 +41,8 @@ struct App
     };
     std::vector<std::unique_ptr<Receiver>> rxs; // guarded by ctlMtx / rxMtx
     std::mutex rxMtx;
+    std::vector<HubSensor> hubSensors();   // state per receiver: /api/interference and the Hub push
+    HubReporter hub;                        // declared after rxs: stops before the receivers go away
     Scanner* scannerFor(const std::string& name);   // nullptr when unknown; default = first
     std::string firstReceiver();
     ImageStore images;

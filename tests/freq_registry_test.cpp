@@ -59,6 +59,12 @@ int main()
     CHECK(!reg.find(130.0e6, e));                                     // list not active
     CHECK(reg.entries().size() == 2);
     reg.setActive("");
+    // a receiver with its own active lists, whatever the global ones are
+    CHECK(reg.entries("airport").size() == 2 && reg.entries("noise").size() == 2 && reg.entries("").size() == 4);
+    CHECK(reg.find(130.0e6, e, "noise") && !reg.find(130.0e6, e, "airport") && reg.find(128.5e6, e, "airport"));
+    reg.setActive("airport");
+    CHECK(reg.entries("noise").size() == 2 && reg.find(130.0e6, e, "noise") && !reg.find(130.0e6, e));   // global unchanged
+    reg.setActive("");
 
     // UI actions
     CHECK(reg.setRule(121.5e6, "voice", "Guard", err));

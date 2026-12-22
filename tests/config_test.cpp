@@ -36,6 +36,7 @@ int main()
                   w.ignoreWideband && w.widebandRadiusKhz == 40 && w.widebandMaxPeakDb == 10 && w.ruleVoiceNeedsSpeech && w.toMap().at("ignore_wideband") == "1");
             CHECK(!w.fromMap({{"wideband_radius_khz", "500"}}, e));
             Config g;
+            CHECK(!g.listsInRanges && g.fromMap({{"lists_in_ranges", "1"}}, e) && g.listsInRanges && g.toMap().at("lists_in_ranges") == "1");
             CHECK(g.antijamGainOverloads == 20 && g.quarantineVoiceGuardH == 6);
             CHECK(g.fromMap({{"antijam_gain_overloads", "0"}, {"quarantine_voice_guard_h", "12"}}, e) && g.antijamGainOverloads == 0 && g.quarantineVoiceGuardH == 12);
             CHECK(Config::isGlobalKey("quarantine_voice_guard_h") && !Config::isGlobalKey("antijam_gain_overloads"));

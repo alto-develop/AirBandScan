@@ -144,14 +144,23 @@ std::vector<Scanner::Window> Scanner::planWindows(const Config& cfg, double fs, 
 {
     if (cfg.scanMode != "lists") return splitWindows(cfg.ranges, fs);
 
+    // The lists of THIS receiver (`active_lists` may be set per receiver), not only the global ones.
     std::vector<double> fr;
-    for (auto& e : reg_.entries())
-        if (e.rule != "ignore") fr.push_back(e.freqHz);
+    size_t outside = 0;
+    for (auto& e : reg_.entries(cfg.activeLists))
+    {
+        if (e.rule == "ignore") continue;
+        bool in = false;
+        for (auto& r : cfg.ranges) in = in || r.contains(e.freqHz);
+        if (cfg.listsInRanges && !in) { ++outside; continue; }
+        fr.push_back(e.freqHz);
+    }
+    if (outside) logWrite("[scan] lists: %zu frequencies outside the ranges are skipped (lists_in_ranges = 1)", outside);
     std::sort(fr.begin(), fr.end());
     fr.erase(std::unique(fr.begin(), fr.end()), fr.end());
     if (fr.empty())
     {
-        err = "scan_mode=lists: no frequencies in the active lists";
+        err = cfg.listsInRanges ? "scan_mode=lists: no frequencies of the active lists inside the ranges" : "scan_mode=lists: no frequencies in the active lists";
         return {};
     }
     // Greedy packing: one window per group that fits in the usable band.
@@ -734,11 +743,11 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         if (quar_)
         {
             FreqEntry qf;   // a frequency with the rule `voice` is never silenced
-            if (!(reg_.find(f, qf) && qf.rule == "voice") && quar_->blocked(f, rel[p])) continue;
+            if (!(reg_.find(f, qf, cfg_.activeLists) && qf.rule == "voice") && quar_->blocked(f, rel[p])) continue;
         }
         {
             FreqEntry fe;
-            const bool hit = reg_.find(f, fe);
+            const bool hit = reg_.find(f, fe, cfg_.activeLists);
             if (hit && fe.rule == "ignore") continue;
             if (cfg_.scanMode == "lists")
             {

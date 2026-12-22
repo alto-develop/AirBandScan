@@ -316,12 +316,24 @@ bool FreqRegistry::reloadIfChanged()
 bool FreqRegistry::find(double hz, FreqEntry& out) const
 {
     std::lock_guard<std::mutex> lk(mtx_);
+    return findIn(hz, out, nullptr);
+}
+
+bool FreqRegistry::find(double hz, FreqEntry& out, const std::string& activeNames) const
+{
+    const std::vector<std::string> act = splitNames(activeNames);
+    std::lock_guard<std::mutex> lk(mtx_);
+    return findIn(hz, out, &act);
+}
+
+bool FreqRegistry::findIn(double hz, FreqEntry& out, const std::vector<std::string>* act) const
+{
     auto rank = [](const std::string& r) { return r == "ignore" ? 0 : r == "voice" ? 1 : 2; };
     bool found = false;
     double bestD = 0;
     for (auto& [name, v] : lists_)
     {
-        if (!isActive(name)) continue;
+        if (act ? !isIn(*act, name) : !isActive(name)) continue;
         auto lo = std::lower_bound(v.begin(), v.end(), hz - kFreqMatchHz,
                                    [](const FreqEntry& e, double x) { return e.freqHz < x; });
         for (auto it = lo; it != v.end() && it->freqHz <= hz + kFreqMatchHz; ++it)
@@ -357,9 +369,21 @@ bool FreqRegistry::inLists(double hz, const std::vector<std::string>& names) con
 std::vector<FreqEntry> FreqRegistry::entries() const
 {
     std::lock_guard<std::mutex> lk(mtx_);
+    return entriesIn(nullptr);
+}
+
+std::vector<FreqEntry> FreqRegistry::entries(const std::string& activeNames) const
+{
+    const std::vector<std::string> act = splitNames(activeNames);
+    std::lock_guard<std::mutex> lk(mtx_);
+    return entriesIn(&act);
+}
+
+std::vector<FreqEntry> FreqRegistry::entriesIn(const std::vector<std::string>* act) const
+{
     std::vector<FreqEntry> out;
     for (auto& [name, v] : lists_)
-        if (isActive(name)) out.insert(out.end(), v.begin(), v.end());
+        if (act ? isIn(*act, name) : isActive(name)) out.insert(out.end(), v.begin(), v.end());
     std::sort(out.begin(), out.end(), sortedByFreq);
     return out;
 }

@@ -95,6 +95,35 @@ int main()
         std::printf("mode %s: 118.5=%d 120.1=%d 121.7=%d -> %s\n", mode, a, b, d, good ? "PASS" : "FAIL");
         if (!good) rc = 1;
     }
+    // Lists mode with `active_lists` of the receiver: another list that the global setting would include is not scanned.
+    {
+        std::string ierr;
+        reg.importCsv("other", "freq_mhz,label,modulation,bandwidth_hz,rule\n118.5,Elsewhere,,,auto\n", ierr);
+        reg.setActive("");
+        reg.reload(ierr);
+        std::filesystem::remove_all("hoptest_rec2");
+        Config m = c;
+        m.recordingsDir = "hoptest_rec2";
+        m.scanMode = "lists";
+        m.activeLists = "mine";
+        RecordingStore st2;
+        st2.setRoot(m.recordingsDir);
+        Scanner s2(st2, reg);
+        if (!s2.start(m, err)) { std::printf("per-receiver lists start failed: %s\n", err.c_str()); return 1; }
+        std::this_thread::sleep_for(std::chrono::seconds(25));
+        s2.stop();
+        RecordingStore::Query q2;
+        int t2 = 0;
+        bool a = false, b = false;
+        for (auto& r : st2.list(q2, t2))
+        {
+            if (std::fabs(r.freqHz - 118.5e6) < 1000) a = true;
+            if (std::fabs(r.freqHz - 120.1e6) < 1000) b = true;
+        }
+        const bool good = !a && b;
+        std::printf("per-receiver active_lists: 118.5=%d 120.1=%d -> %s\n", a, b, good ? "PASS" : "FAIL");
+        if (!good) rc = 1;
+    }
     // Lists mode with nothing listed must refuse to start.
     {
         FreqRegistry empty;

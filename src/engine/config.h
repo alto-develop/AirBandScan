@@ -89,6 +89,7 @@ struct Config
     int    quarantineStrikes = 3;   // such recordings in a row before the frequency is silenced
     int    quarantineMinutes = 30;  // first pause, doubled after every repeat
     int    quarantineMaxMinutes = 480;
+    bool   listsInRanges = false;        // per receiver, lists mode: scan only the list frequencies inside `ranges`
     int    quarantineVoiceGuardH = 6;    // global: a frequency with voice/doubtful/Keep recordings in the last N hours is never paused (0 = off)
     bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
     double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)

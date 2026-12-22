@@ -183,6 +183,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["quarantine_strikes"] = std::to_string(quarantineStrikes);
     m["quarantine_minutes"] = std::to_string(quarantineMinutes);
     m["quarantine_max_minutes"] = std::to_string(quarantineMaxMinutes);
+    m["lists_in_ranges"] = listsInRanges ? "1" : "0";
     m["ignore_wideband"] = ignoreWideband ? "1" : "0";
     m["wideband_radius_khz"] = num(widebandRadiusKhz, 0);
     m["wideband_max_peak_db"] = num(widebandMaxPeakDb, 1);
@@ -383,6 +384,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "quarantine_minutes") { if (!needNum(1, 1440)) return false; c.quarantineMinutes = (int)d; }
         else if (key == "quarantine_max_minutes") { if (!needNum(1, 10080)) return false; c.quarantineMaxMinutes = (int)d; }
         else if (key == "ignore_wideband") c.ignoreWideband = toBool(v);
+        else if (key == "lists_in_ranges") c.listsInRanges = toBool(v);
         else if (key == "wideband_radius_khz") { if (!needNum(5, 100)) return false; c.widebandRadiusKhz = d; }
         else if (key == "wideband_max_peak_db") { if (!needNum(3, 30)) return false; c.widebandMaxPeakDb = d; }
         else if (key == "rule_voice_needs_speech") c.ruleVoiceNeedsSpeech = toBool(v);

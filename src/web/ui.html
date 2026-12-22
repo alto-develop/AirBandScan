@@ -453,8 +453,9 @@ table.ft th.sorted.desc::after{content:" ▼"}
             <option value="lists">Lists only: record just the listed frequencies</option>
             <option value="new">New only: search, skip frequencies already listed</option></select></label>
           <label class="field"><span>Active lists</span><input type="text" name="active_lists" class="mono" placeholder="empty = all lists"></label>
+          <label class="field"><span>Lists only: only frequencies inside the scan ranges</span><span><input type="checkbox" name="lists_in_ranges"></span></label>
           <label class="field"><span>Lists folder</span><input type="text" name="lists_dir"></label>
-          <div class="field"><span></span><span class="hint">Each receiver follows its own mode. In <i>Lists only</i> the scan ranges are replaced by the listed frequencies. Manage lists on the Frequencies page.</span></div>
+          <div class="field"><span></span><span class="hint">Each receiver follows its own mode. In <i>Lists only</i> the scan ranges are replaced by the listed frequencies of this receiver's <i>Active lists</i> (also settable per receiver); tick the box to also limit them to the scan ranges. Manage lists on the Frequencies page.</span></div>
           <label class="field"><span>Ignore (MHz)</span><input type="text" name="ignored" class="mono"></label>
           <div class="field"><span></span><span class="hint">Single channels or ranges never recorded (ACARS, VDL2, ATIS…).</span></div>
           <label class="field"><span>Modulation</span><select name="modulation" id="fMod"><option value="am">AM (airband)</option><option value="nfm">NFM (narrow FM)</option><option value="usb">USB (HF, upper sideband)</option><option value="lsb">LSB (lower sideband)</option></select></label>

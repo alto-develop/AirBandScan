@@ -299,7 +299,8 @@ Satellite images go to `recordings/images/YYYY-MM-DD/`: `<id>.png` (picture or L
   other columns are ignored). `modulation` (`am`/`nfm`) and `bandwidth_hz` override the global settings for
   that channel, empty means "use the global value". The `label` is stored with each recording and shown next to it.
 * **Scan mode** (per receiver): `search` records everything except ignored frequencies; `lists` records only the
-  frequencies of the active lists (the scan ranges are replaced by windows packed around them); `new` searches
+  frequencies of the active lists (the scan ranges are replaced by windows packed around them; `active_lists` can be set per receiver, so an HF receiver
+  can follow `known_hf` only, and `lists_in_ranges = 1` additionally limits them to the receiver's `ranges`); `new` searches
   but skips what is already listed.
 * The Voice page can be browsed by **day** and **frequency** with pages instead of an ever-growing list.
 

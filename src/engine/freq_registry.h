@@ -11,6 +11,7 @@
 // shifts moving transmitters, and the 8.33 kHz raster still keeps neighbours apart.
 #pragma once
 
+#include <algorithm>
 #include <map>
 #include <mutex>
 #include <string>
@@ -47,9 +48,12 @@ public:
     // Best entry within +-4 kHz among the active lists (nearest; on a tie
     // ignore beats voice beats auto).
     bool find(double hz, FreqEntry& out) const;
+    // The same for a receiver with its own `active_lists` (comma separated names, empty = every list).
+    bool find(double hz, FreqEntry& out, const std::string& activeNames) const;
     // Is hz (+-4 kHz) in one of the named lists (active or not), ignoring "ignore" entries?
     bool inLists(double hz, const std::vector<std::string>& names) const;
     std::vector<FreqEntry> entries() const;   // active lists only
+    std::vector<FreqEntry> entries(const std::string& activeNames) const;   // for a receiver with its own `active_lists`
 
     // Web UI actions: rule = auto | voice | ignore for the frequency.
     bool setRule(double hz, const std::string& rule, const std::string& label, std::string& err);
@@ -80,6 +84,9 @@ private:
     bool loadLocked(std::string& err);
     std::string signatureLocked() const;
     bool isActive(const std::string& name) const;
+    static bool isIn(const std::vector<std::string>& v, const std::string& name) { return v.empty() || std::find(v.begin(), v.end(), name) != v.end(); }
+    bool findIn(double hz, FreqEntry& out, const std::vector<std::string>* act) const;
+    std::vector<FreqEntry> entriesIn(const std::vector<std::string>* act) const;
 
     mutable std::mutex mtx_;
     std::string dir_ = "lists";

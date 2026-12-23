@@ -1,4 +1,8 @@
 #include "engine/scanner.h"
+#include "dsp/modulation.h"
+#include "engine/digital.h"
+#include "engine/freq_registry.h"
+#include "engine/quarantine.h"
 
 #include "sdr/rtl_sdr_source.h"
 #include "sdr/rtl_tcp_source.h"
@@ -79,6 +83,20 @@ std::unique_ptr<SdrSource> Scanner::createSource(const std::string& type)
     return makeSource(type);
 }
 
+int Scanner::resolveDevice(const Config& cfg, SdrSource& src, std::string& err)
+{
+    // Network and file sources have no USB serial.
+    if (cfg.deviceSerial.empty() || cfg.device == "rtltcp" || cfg.device == "pluto" || cfg.device == "wav")
+        return cfg.deviceIndex;
+    int index = findDeviceBySerial(src.listDevices(), cfg.deviceSerial);
+    if (index < 0)
+        err = "no " + cfg.device + " device with serial '" + cfg.deviceSerial + "'" +
+              (cfg.receiverName != "main" || cfg.device != "rtlsdr"
+                   ? " (this receiver uses device = " + cfg.device + "; add a line 'device = rtlsdr' or 'device = sdrplay' to its settings if it is a different type)"
+                   : "");
+    return index;
+}
+
 std::vector<SdrDeviceInfo> Scanner::listDevices(const std::string& type, const std::string& address)
 {
     auto s = makeSource(type);
@@ -102,6 +120,61 @@ std::vector<Scanner::Window> Scanner::splitWindows(const std::vector<FreqRange>&
             double lo = r.lo + i * step, hi = lo + step;
             out.push_back({lo, hi, (lo + hi) * 0.5});
         }
+    }
+    return out;
+}
+
+double chooseWindowCenter(const std::vector<double>& fr, double lo, double hi, double usableHz, double avoidHz)
+{
+    const double mid = (lo + hi) * 0.5;
+    if (avoidHz <= 0) return mid;
+    auto clear = [&](double c)
+    {
+        auto it = std::lower_bound(fr.begin(), fr.end(), c - avoidHz);
+        return it == fr.end() || *it > c + avoidHz;
+    };
+    if (clear(mid)) return mid;
+    const double slack = usableHz * 0.5 - (hi - lo) * 0.5;   // how far the centre may move and still cover [lo, hi]
+    for (double s = 5000.0; s <= slack; s += 5000.0)
+        for (double sign : {1.0, -1.0})
+            if (clear(mid + sign * s)) return mid + sign * s;
+    return mid;
+}
+
+std::vector<Scanner::Window> Scanner::planWindows(const Config& cfg, double fs, std::string& err) const
+{
+    if (cfg.scanMode != "lists") return splitWindows(cfg.ranges, fs);
+
+    // The lists of THIS receiver (`active_lists` may be set per receiver), not only the global ones.
+    std::vector<double> fr;
+    size_t outside = 0;
+    for (auto& e : reg_.entries(cfg.activeLists))
+    {
+        if (e.rule == "ignore") continue;
+        bool in = false;
+        for (auto& r : cfg.ranges) in = in || r.contains(e.freqHz);
+        if (cfg.listsInRanges && !in) { ++outside; continue; }
+        fr.push_back(e.freqHz);
+    }
+    if (outside) logWrite("[scan] lists: %zu frequencies outside the ranges are skipped (lists_in_ranges = 1)", outside);
+    std::sort(fr.begin(), fr.end());
+    fr.erase(std::unique(fr.begin(), fr.end()), fr.end());
+    if (fr.empty())
+    {
+        err = cfg.listsInRanges ? "scan_mode=lists: no frequencies of the active lists inside the ranges" : "scan_mode=lists: no frequencies in the active lists";
+        return {};
+    }
+    // Greedy packing: one window per group that fits in the usable band.
+    const double margin = 20000.0, usable = fs * kUsable;
+    std::vector<Window> out;
+    size_t i = 0;
+    while (i < fr.size())
+    {
+        size_t j = i;
+        while (j + 1 < fr.size() && fr[j + 1] - fr[i] + 2 * margin <= usable) ++j;
+        double lo = fr[i] - margin, hi = fr[j] + margin;
+        out.push_back({lo, hi, chooseWindowCenter(fr, lo, hi, usable, cfg.centerAvoidKhz * 1000.0)});
+        i = j + 1;
     }
     return out;
 }
@@ -137,10 +210,47 @@ bool Scanner::start(const Config& cfg, std::string& err)
         src_->setAddress(cfg.device == "rtltcp" ? cfg.rtlTcpAddress : cfg.plutoUri);
         src_->setSampleRate(cfg.sampleRate);
         src_->setGain(cfg.gainDb);
+        src_->setGainStages(cfg.sdrplayIfgr, cfg.sdrplayLna);
+        guardOn_ = false;
+        if (cfg.antijamGain)
+        {
+            const bool sp = cfg.device == "sdrplay";
+            if (!sp && cfg.gainDb < 0) logWrite("[antijam] gain guard needs a fixed gain_db (AGC is on); off");
+            else if (sp && cfg.gainDb < 0 && cfg.sdrplayIfgr < 0 && cfg.sdrplayLna < 0) logWrite("[antijam] gain guard needs a fixed gain (AGC is on); off");
+            else
+            {
+                guardBaseLna_ = cfg.sdrplayLna >= 0 ? cfg.sdrplayLna : 0;
+                guardBaseIfgr_ = cfg.sdrplayIfgr >= 0 ? cfg.sdrplayIfgr : std::clamp((int)std::lround(59.0 - cfg.gainDb), 20, 59);
+                guardLnaSteps_ = sp ? std::max(0, cfg.antijamLnaMax - guardBaseLna_) : 0;
+                const int gainSteps = std::max(1, (int)std::lround(cfg.antijamGainFloorDb / cfg.antijamGainStepDb));
+                guardMaxLevel_ = guardLnaSteps_ + gainSteps;
+                GainGuardCfg gc;
+                gc.triggerDb = cfg.antijamGainTriggerDb;
+                gc.holdS = cfg.antijamGainHoldS;
+                gc.overloadsPerWindow = cfg.antijamGainOverloads;
+                gc.recoverS = cfg.antijamGainRecoverS;
+                gc.maxLevel = guardMaxLevel_;
+                guard_.reset();
+                guard_.configure(gc);
+                guardOn_ = true;
+                logWrite("[antijam] gain guard on: up to %d steps (%d of them LNA)", guardMaxLevel_, guardLnaSteps_);
+            }
+        }
         src_->setPpm(cfg.ppm);
         src_->setBiasTee(cfg.biasTee);
-        std::vector<Window> wins = splitWindows(cfg.ranges, cfg.sampleRate);
-        src_->setCenterFreq(wins.empty() ? 120e6 : wins.front().center);
+        std::string planErr;
+        std::vector<Window> wins = planWindows(cfg, cfg.sampleRate, planErr);
+        if (wins.empty() && !planErr.empty())
+        {
+            logWrite("[scan] start failed: %s", planErr.c_str());
+            err = planErr;
+            src_.reset();
+            std::lock_guard<std::mutex> lk(snapMtx_);
+            status_ = Status{};
+            status_.error = err;
+            return false;
+        }
+        src_->setCenterFreq((wins.empty() ? 120e6 : wins.front().center) + cfg.converterHz);
     }
 
     {
@@ -150,7 +260,8 @@ bool Scanner::start(const Config& cfg, std::string& err)
     }
     drops_ = 0;
     quit_ = false;
-    if (!src_->start(cfg.deviceIndex, [this](const float* iq, int n) { onSamples(iq, n); }, err))
+    const int index = resolveDevice(cfg, *src_, err);
+    if (index < 0 || !src_->start(index, [this](const float* iq, int n) { onSamples(iq, n); }, err))
     {
         logWrite("[scan] start failed: %s", err.c_str());
         src_.reset();
@@ -178,7 +289,19 @@ bool Scanner::start(const Config& cfg, std::string& err)
         windows_ = {{lo, hi, c}};
     }
     else
-        windows_ = splitWindows(cfg.ranges, fs_);
+    {
+        windows_ = planWindows(cfg, fs_, err);
+        if (windows_.empty())
+        {
+            logWrite("[scan] start failed: %s", err.c_str());
+            src_->stop();
+            src_.reset();
+            std::lock_guard<std::mutex> lk(snapMtx_);
+            status_ = Status{};
+            status_.error = err;
+            return false;
+        }
+    }
 
     // FFT sized for <= ~1 kHz bins (rtl-sdr-scanner uses a fixed max step).
     N_ = 1024;
@@ -220,7 +343,26 @@ bool Scanner::start(const Config& cfg, std::string& err)
         status_.binHz = binHz_;
         status_.windows = windows_;
         status_.windowReady.assign(windows_.size(), false);
+        status_.windowJam.assign(windows_.size(), 0.f);
         status_.startedMs = nowMs();
+        {
+            std::string id = cfg.sensorId;
+            if (id.empty())
+            {
+                id = "abs_";
+                for (char ch : cfg.receiverName) id += ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) ? ch : (ch >= 'A' && ch <= 'Z') ? (char)(ch + 32) : '_';
+            }
+            status_.sensorId = id;
+        }
+        status_.antenna = cfg.antenna;
+        status_.filter = cfg.filter;
+        status_.site = cfg.site;
+        status_.gainDb = cfg.gainDb;
+        status_.ppm = cfg.ppm;
+        status_.converterMhz = cfg.converterHz / 1e6;
+        status_.overloadsThreshold = cfg.antijamGainOverloads > 0 ? cfg.antijamGainOverloads : 1;
+        ovHist_.clear();
+        lastOv_ = 0;
         spec_ = Spectrum{};
         hist_.assign(windows_.size(), History{});
     }
@@ -280,7 +422,7 @@ void Scanner::tune(int w)
 {
     cur_ = w;
     centerHz_ = windows_[w].center;
-    src_->setCenterFreq(centerHz_);
+    src_->setCenterFreq(centerHz_ + cfg_.converterHz);
     {
         // Samples already queued belong to the old frequency.
         std::lock_guard<std::mutex> lk(qMtx_);
@@ -516,6 +658,38 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
     std::vector<float> rel(N_);
     for (int i = 0; i < N_; ++i) rel[i] = sm[i] - W.noise[i];
 
+    // ---- Anti-jam: how far has the noise floor risen above the learned one? ----
+    // The median of the level above the learned floor over a block of bins (~100 kHz, much wider than a
+    // channel) is the "shelf" that a strong neighbour lifts; real signals are too narrow to move it.
+    // With antijam_adapt the shelf is subtracted from the detection level, so it makes no fake calls.
+    {
+        const int B = std::max(32, (int)std::lround(100000.0 / binHz_));
+        const int span = iHi_ - iLo_ + 1;
+        const int nb = std::max(1, span / B);   // the last block takes the remainder
+        if ((int)W.comp.size() != nb) W.comp.assign(nb, 0.f);
+        std::vector<float> tmp;
+        float worst = 0;
+        for (int b = 0; b < nb; ++b)
+        {
+            const int lo = iLo_ + b * B, hi = b == nb - 1 ? iHi_ + 1 : lo + B;
+            tmp.assign(rel.begin() + lo, rel.begin() + hi);
+            std::nth_element(tmp.begin(), tmp.begin() + tmp.size() / 2, tmp.end());
+            const float raw = std::max(0.f, tmp[tmp.size() / 2] - 0.5f);
+            W.comp[b] += (raw > W.comp[b] ? 0.3f : 0.03f) * (raw - W.comp[b]);
+            worst = std::max(worst, W.comp[b]);
+            if (cfg_.antijamAdapt && W.comp[b] > 0.f)
+            {
+                const float c = (float)std::min<double>(W.comp[b], cfg_.antijamMaxDb);
+                for (int i = lo; i < hi; ++i) rel[i] -= c;
+            }
+        }
+        W.jam = worst;
+        std::lock_guard<std::mutex> lk(snapMtx_);
+        status_.jamDb = worst;
+        if (cur_ < (int)status_.windowJam.size()) status_.windowJam[cur_] = worst;
+    }
+    guardTick();
+
     auto peakAround = [&](int c, int& at) {
         float best = -1e9f;
         for (int k = std::max(iLo_, c - g_); k <= std::min(iHi_, c + g_); ++k)
@@ -581,8 +755,36 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         }
         double idx = sw > 0 ? sf / sw : p;
         double f = centerHz_ + (idx - N_ / 2) * binHz_;
-        if (cfg_.channelStepHz > 0) f = std::round(f / cfg_.channelStepHz) * cfg_.channelStepHz;
+        // SSB is not on the airband raster: snap to 100 Hz (the dial is worked out below).
+        const double snap = modulation::isSsb(modulation::resolve(cfg_.modulation, f)) ? 100.0 : cfg_.channelStepHz;
+        if (snap > 0) f = std::round(f / snap) * snap;
         if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f)) continue;
+        if (quar_)
+        {
+            FreqEntry qf;   // a frequency with the rule `voice` is never silenced
+            if (!(reg_.find(f, qf, cfg_.activeLists) && qf.rule == "voice") && quar_->blocked(f, rel[p])) continue;
+        }
+        {
+            FreqEntry fe;
+            const bool hit = reg_.find(f, fe, cfg_.activeLists);
+            if (hit && fe.rule == "ignore") continue;
+            if (cfg_.scanMode == "lists")
+            {
+                if (!hit) continue;
+                f = fe.freqHz; // record on the listed frequency
+            }
+            else if (cfg_.scanMode == "new" && hit)
+                continue;
+            // SSB: the peak is the middle of the sideband, a channel is named by its dial frequency.
+            std::string mod = cfg_.modulation;
+            if (hit && !fe.modulation.empty()) mod = fe.modulation;
+            mod = modulation::resolve(mod, f);
+            if (modulation::isSsb(mod))
+            {
+                if (hit) f = fe.freqHz;
+                else f = std::round((f - modulation::shiftHz(mod)) / 100.0) * 100.0;
+            }
+        }
 
         bool dup = false;
         for (auto& a : active_)
@@ -612,7 +814,12 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         int64_t startMs = nowMs() - (int64_t)((ringHeadSample_ - blk->firstSample) * 1000.0 / fs_);
 
         auto ch = std::make_shared<Channel>(nextId_++, cfg_, store_, fs_, centerHz_, f,
-                                            blk->firstSample, startMs);
+                                            blk->firstSample, startMs, &reg_, live_);
+        {
+            SpectralShape sh = measureShape(rel, p, iLo_, iHi_, binHz_);
+            ch->setShape(sh.bw6Hz, sh.bw15Hz);
+            ch->setJam(W.jam);
+        }
         ch->push(blk);
         ch->noteActive(frameEnd, rel[p], sm[p]);
         active_.push_back({ch, (int)std::lround((f - centerHz_) / binHz_) + N_ / 2});
@@ -635,10 +842,64 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
     }
 }
 
+// ---- Anti-jam gain guard ----
+// RTL-SDR and the like: every level takes `antijam_gain_step_db` off gain_db. SDRplay: the first levels raise the LNA state (the stage
+// that fights front-end overload) up to antijam_lna_max, the rest raise the IF reduction.
+void Scanner::guardApply(int level)
+{
+    if (!src_) return;
+    std::string text;
+    char b[160];
+    if (cfg_.device == "sdrplay")
+    {
+        const int lna = std::min(guardBaseLna_ + std::min(level, guardLnaSteps_), guardBaseLna_ + guardLnaSteps_);
+        const int ifgr = std::min(59, guardBaseIfgr_ + (int)std::lround(std::max(0, level - guardLnaSteps_) * cfg_.antijamGainStepDb));
+        src_->setGainStages(ifgr, lna);
+        std::snprintf(b, sizeof b, "LNA state %d, IF reduction %d dB (set: %d, %d)", lna, ifgr, guardBaseLna_, guardBaseIfgr_);
+    }
+    else
+    {
+        const double g = cfg_.gainDb - level * cfg_.antijamGainStepDb;
+        src_->setGain(g);
+        std::snprintf(b, sizeof b, "gain %.1f dB (set: %.1f)", g, cfg_.gainDb);
+    }
+    text = level ? b : "";
+    logWrite("[antijam] gain guard level %d: %s", level, level ? b : "back to the configured gain");
+    std::lock_guard<std::mutex> lk(snapMtx_);
+    status_.gainLevel = level;
+    status_.gainText = text;
+    status_.gainChangedMs = nowMs();
+}
+
+void Scanner::guardTick()
+{
+    if (!src_) return;
+    const int64_t now = nowMs();
+    if (now - guardLast_ < 1000) return;
+    guardLast_ = now;
+    {   // overload bookkeeping (also reported without the guard)
+        const uint64_t ov = src_->overloads();
+        std::lock_guard<std::mutex> lk(snapMtx_);
+        ovHist_.push_back({now, ov});
+        while (ovHist_.size() > 1 && now - ovHist_.front().first > 60000) ovHist_.pop_front();
+        status_.overloadsLastMin = ov - ovHist_.front().second;
+        if (ov > lastOv_) status_.lastOverloadMs = now;
+        lastOv_ = ov;
+    }
+    if (!guardOn_) return;
+    double jam = 0;
+    {
+        std::lock_guard<std::mutex> lk(snapMtx_);
+        for (float v : status_.windowJam) jam = std::max<double>(jam, v);
+    }
+    if (guard_.update(now, jam, src_ ? src_->overloads() : 0)) guardApply(guard_.level());
+}
+
 Scanner::Status Scanner::status()
 {
     std::lock_guard<std::mutex> lk(snapMtx_);
     Status s = status_;
+    if (src_) { s.overloads = src_->overloads(); s.clipRatio = src_->clipRatio(); }
     s.running = running_.load() && s.error.empty();
     return s;
 }

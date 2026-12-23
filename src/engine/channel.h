@@ -28,11 +28,15 @@ struct IqBlock
 };
 using IqBlockPtr = std::shared_ptr<const IqBlock>;
 
+class FreqRegistry;
+class LiveAudioSink;
+
 class Channel
 {
 public:
     Channel(int id, const Config& cfg, RecordingStore& store, double fs,
-            double centerHz, double freqHz, uint64_t firstSample, int64_t startMs);
+            double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
+            const FreqRegistry* reg = nullptr, LiveAudioSink* live = nullptr);
     ~Channel();
 
     void push(IqBlockPtr b);
@@ -51,11 +55,18 @@ public:
     double freqHz() const { return freqHz_; }
     int64_t startMs() const { return startMs_; }
     double relDb() const { return relDb_.load(); }
+    // shape of the signal in the scanner spectrum when the transmission opened
+    void setJam(double db) { jam_ = db; }
+    void setShape(double bw6Hz, double bw15Hz) { bw6_ = bw6Hz; bw15_ = bw15Hz; }
     double peakDb() const { return peakDb_; }
     float  audioLevel() const { return audioLevel_.load(); }
     size_t queued();
 
 private:
+    const FreqRegistry* reg_ = nullptr;
+    LiveAudioSink* live_ = nullptr;
+    float liveRef_ = 0.f, liveGate_ = 0.f; // running carrier reference and squelch state of the live tap
+    std::string label_;
     void worker();
     void process(const IqBlock& b);
     void spectrogramFeed(const std::vector<std::complex<float>>& iq);
@@ -70,6 +81,7 @@ private:
 
     std::atomic<uint64_t> lastActive_;
     uint64_t firstActive_ = 0;
+    std::atomic<double> bw6_{-1.0}, bw15_{-1.0}, jam_{-1.0};
     std::atomic<double> relDb_{0.0};
     double peakDb_ = 0.0;
     double levelSum_ = 0.0;

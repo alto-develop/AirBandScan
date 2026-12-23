@@ -38,6 +38,8 @@ public:
 
     bool start(int deviceIndex, SdrSampleCb cb, std::string& err) override;
     void stop() override;
+    uint64_t overloads() const override { return overloads_.load(); }
+    double clipRatio() const override { return clip_.load(); }
     bool running() const override { return running_.load(); }
 
 private:
@@ -66,6 +68,8 @@ private:
     // rate is derived from the sample rate for a low (~tens of Hz) corner so
     // the DC offset spike is removed without a visible notch on the display.
     float dcOffRe_ = 0.0f, dcOffIm_ = 0.0f;
+    std::atomic<uint64_t> overloads_{0};
+    std::atomic<double> clip_{0.0};
     float dcRate_  = 2.0e-5f;
 
     std::vector<float> scratch_;

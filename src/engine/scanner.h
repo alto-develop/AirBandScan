@@ -18,6 +18,7 @@
 #include "dsp/jfft.h"
 #include "engine/channel.h"
 #include "engine/config.h"
+#include "engine/gain_guard.h"
 #include "engine/recording_store.h"
 #include "sdr/sdr_source.h"
 
@@ -30,6 +31,15 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+class FreqRegistry;
+class LiveAudioSink;
+class Quarantine;
+
+// Lists mode: the centre of a window carries the DC spike and the image of the converter, so it should not sit on a wanted
+// frequency. Moves the centre of the group fr[i..j] (window [lo, hi]) by at most the slack of the usable band until no
+// frequency of `fr` is closer than `avoidHz`; returns the original centre when that is not possible or avoidHz is 0.
+double chooseWindowCenter(const std::vector<double>& fr, double lo, double hi, double usableHz, double avoidHz);
 
 class Scanner
 {
@@ -57,11 +67,24 @@ public:
         int windowIdx = 0;
         std::vector<Window> windows;
         std::vector<bool> windowReady;
+        std::vector<float> windowJam;   // noise shelf (dB) above the learned floor, per window (anti-jam)
+        int gainLevel = 0;              // anti-jam gain guard: steps down now
+        std::string gainText;           // what the guard set, e.g. "gain 38.6 -> 32.6 dB"
+        double clipRatio = -1;          // share of clipped samples (RTL-SDR), -1 = unknown
+        uint64_t overloads = 0;         // front-end / ADC overload events reported by the device (SDRplay)
+        double jamDb = 0;               // the same for the window being scanned
         std::vector<Live> live;
         uint64_t drops = 0;
         uint64_t detections = 0;
         double framesPerSec = 0;
         int64_t startedMs = 0;
+        // for /api/interference
+        std::string sensorId, antenna, filter, site;
+        double gainDb = -1, ppm = 0, converterMhz = 0;
+        int64_t gainChangedMs = 0;       // last change of the gain by the guard
+        int64_t lastOverloadMs = 0;      // last time the overload counter grew
+        uint64_t overloadsLastMin = 0;
+        int overloadsThreshold = 1;      // events per minute that count as trouble
     };
 
     struct Spectrum
@@ -83,7 +106,9 @@ public:
 
     static constexpr int kMaxCols = 1024;
 
-    explicit Scanner(RecordingStore& store) : store_(store) {}
+    Scanner(RecordingStore& store, FreqRegistry& reg) : store_(store), reg_(reg) {}
+    void setLiveSink(LiveAudioSink* s) { live_ = s; }
+    void setQuarantine(Quarantine* q) { quar_ = q; }
     ~Scanner() { stop(); }
 
     bool start(const Config& cfg, std::string& err);
@@ -98,7 +123,14 @@ public:
     static std::unique_ptr<SdrSource> createSource(const std::string& type);
     // address: rtl_tcp server / Pluto URI for the network sources.
     static std::vector<SdrDeviceInfo> listDevices(const std::string& type, const std::string& address = "");
+    // Device index to open: cfg.deviceSerial when set, else cfg.deviceIndex.
+    // -1 with err filled when the serial is not connected.
+    static int resolveDevice(const Config& cfg, SdrSource& src, std::string& err);
     static std::vector<Window> splitWindows(const std::vector<FreqRange>& ranges, double fs);
+    // Windows for the configured scan mode. In "lists" mode they are packed
+    // around the frequencies of the active lists; err is filled when there
+    // is nothing to scan.
+    std::vector<Window> planWindows(const Config& cfg, double fs, std::string& err) const;
 
 private:
     struct WinState
@@ -110,6 +142,9 @@ private:
         // Long-term waterfall (one row per second while dwelling here).
         std::vector<float> histMax;
         int histN = 0;
+        // anti-jam: shelf of the noise floor per block of bins (smoothed), and the largest of them
+        std::vector<float> comp;
+        float jam = 0;
     };
 
     struct Active
@@ -128,6 +163,18 @@ private:
     int64_t nowMs() const;
 
     RecordingStore& store_;
+    FreqRegistry& reg_;
+    LiveAudioSink* live_ = nullptr;
+    Quarantine* quar_ = nullptr;
+    // anti-jam gain guard (2b)
+    void guardTick();
+    void guardApply(int level);
+    GainGuard guard_;
+    int64_t guardLast_ = 0;
+    std::deque<std::pair<int64_t, uint64_t>> ovHist_;
+    uint64_t lastOv_ = 0;
+    int guardMaxLevel_ = 0, guardLnaSteps_ = 0, guardBaseIfgr_ = 0, guardBaseLna_ = 0;
+    bool guardOn_ = false;
     Config cfg_;
     std::unique_ptr<SdrSource> src_;
     std::thread thread_;

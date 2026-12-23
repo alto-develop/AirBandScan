@@ -10,6 +10,18 @@
 
 namespace {
 
+// API 3.07 has no DeviceT::valid: its GetDevices() lists usable devices only,
+// and a busy one is refused later by SelectDevice().
+inline bool deviceUsable(const sdrplay_api_DeviceT& d)
+{
+#ifdef SDRPLAY_HAS_DEVICE_VALID
+    return d.valid != 0;
+#else
+    (void)d;
+    return true;
+#endif
+}
+
 std::mutex g_apiMtx;
 bool g_opened = false;
 
@@ -39,11 +51,15 @@ const char* hwName(unsigned char hwVer)
     {
     case SDRPLAY_RSP1_ID:    return "RSP1";
     case SDRPLAY_RSP1A_ID:   return "RSP1A";
+#ifdef SDRPLAY_RSP1B_ID          // API >= 3.14
     case SDRPLAY_RSP1B_ID:   return "RSP1B";
+#endif
     case SDRPLAY_RSP2_ID:    return "RSP2";
     case SDRPLAY_RSPduo_ID:  return "RSPduo";
     case SDRPLAY_RSPdx_ID:   return "RSPdx";
+#ifdef SDRPLAY_RSPdxR2_ID        // API >= 3.15
     case SDRPLAY_RSPdxR2_ID: return "RSPdx R2";
+#endif
     default:                 return "SDRplay";
     }
 }
@@ -54,6 +70,7 @@ sdrplay_api_Bw_MHzT bwForRate(double fsHz)
     if (fsHz <= 0.30e6) return sdrplay_api_BW_0_300;
     if (fsHz <= 0.60e6) return sdrplay_api_BW_0_600;
     if (fsHz <= 2.0e6)  return sdrplay_api_BW_1_536;
+    if (fsHz > 3.9e6 && fsHz <= 5.0e6) return sdrplay_api_BW_5_000; // 4 MS/s: the narrowest filter that still covers the band
     if (fsHz <= 6.0e6)  return sdrplay_api_BW_6_000;
     return sdrplay_api_BW_8_000;
 }
@@ -64,13 +81,31 @@ void streamACb(short* xi, short* xq, sdrplay_api_StreamCbParamsT*, unsigned int 
     static_cast<SdrplaySource*>(cbContext)->handleRx(xi, xq, (int)numSamples);
 }
 
-void eventCb(sdrplay_api_EventT, sdrplay_api_TunerSelectT, sdrplay_api_EventParamsT*, void*)
+void eventCb(sdrplay_api_EventT ev, sdrplay_api_TunerSelectT, sdrplay_api_EventParamsT* p, void* cbContext)
 {
+    if (ev == sdrplay_api_PowerOverloadChange && p && cbContext)
+        static_cast<SdrplaySource*>(cbContext)->onOverload(p->powerOverloadParams.powerOverloadChangeType ==
+                                                           sdrplay_api_Overload_Detected);
 }
 
 } // namespace
 
 SdrplaySource::SdrplaySource() = default;
+
+// The API wants every overload message acknowledged. An overload means the front end or the ADC is
+// clipping: lowering the IF gain does not help against it, the LNA state (RF reduction) does.
+void SdrplaySource::onOverload(bool detected)
+{
+    if (detected)
+    {
+        const uint64_t n = ++overloads_;
+        if (n == 1 || n % 200 == 0)
+            std::fprintf(stderr, "[sdrplay] overload #%llu: the input is too strong (raise sdrplay_lna_state, lower the gain)\n",
+                         (unsigned long long)n);
+    }
+    if (dev_)
+        sdrplay_api_Update(dev_->dev, sdrplay_api_Tuner_A, sdrplay_api_Update_Ctrl_OverloadMsgAck, sdrplay_api_Update_Ext1_None);
+}
 
 SdrplaySource::~SdrplaySource()
 {
@@ -91,7 +126,7 @@ std::vector<SdrDeviceInfo> SdrplaySource::listDevices()
     {
         for (unsigned int i = 0; i < n; ++i)
         {
-            if (!devs[i].valid)
+            if (!deviceUsable(devs[i]))
                 continue;
             SdrDeviceInfo info;
             info.index = (int)out.size();
@@ -130,7 +165,7 @@ bool SdrplaySource::start(int deviceIndex, SdrSampleCb cb, std::string& err)
         sdrplay_api_DeviceT* pick = nullptr;
         for (unsigned int i = 0; i < n; ++i)
         {
-            if (!devs[i].valid)
+            if (!deviceUsable(devs[i]))
                 continue;
             if (validCount == deviceIndex) { pick = &devs[i]; break; }
             ++validCount;
@@ -267,7 +302,8 @@ void SdrplaySource::applyGain()
     if (!params_)
         return;
     sdrplay_api_GainT& g = params_->rxChannelA->tunerParams.gain;
-    if (gainDb_ < 0.0)
+    const bool manual = ifgr_ >= 0 || lna_ >= 0;   // stages set by hand: AGC off
+    if (gainDb_ < 0.0 && !manual)
     {
         params_->rxChannelA->ctrlParams.agc.enable = sdrplay_api_AGC_50HZ;
         params_->rxChannelA->ctrlParams.agc.setPoint_dBfs = -30;
@@ -276,9 +312,20 @@ void SdrplaySource::applyGain()
     {
         params_->rxChannelA->ctrlParams.agc.enable = sdrplay_api_AGC_DISABLE;
         // More gain => lower reduction. gRdB valid range ~20..59.
-        int gr = (int)std::lround(59.0 - gainDb_);
+        // gain_db alone drives only the IF stage (gain_db 39 and above = the least reduction, 20 dB)
+        // and leaves the LNA at state 0 (no reduction). sdrplay_ifgr / sdrplay_lna_state override each stage.
+        int gr = gainDb_ >= 0.0 ? (int)std::lround(59.0 - gainDb_) : 40;
+        if (ifgr_ >= 0) gr = ifgr_;
         g.gRdB = std::clamp(gr, (int)sdrplay_api_NORMAL_MIN_GR, 59);
-        g.LNAstate = 0;
+        int lna = lna_ >= 0 ? lna_ : 0;
+        if (hwVer_ == SDRPLAY_RSP1_ID && lna > 3)
+        {
+            std::fprintf(stderr, "[sdrplay] RSP1 has LNA states 0..3, %d reduced to 3\n", lna);
+            lna = 3;
+        }
+        g.LNAstate = (unsigned char)lna;
+        std::fprintf(stderr, "[sdrplay] %s: gain: IF reduction %d dB, LNA state %d (%s)\n", hwName(hwVer_), (int)g.gRdB, (int)g.LNAstate,
+                     manual ? "set by hand" : "from gain_db");
     }
 }
 
@@ -329,6 +376,20 @@ void SdrplaySource::setSampleRate(double hz)
 void SdrplaySource::setGain(double db)
 {
     gainDb_ = db;
+    if (!running_.load() || !params_)
+        return;
+    applyGain();
+    std::lock_guard<std::mutex> lk(g_apiMtx);
+    sdrplay_api_Update(dev_->dev, sdrplay_api_Tuner_A,
+                       sdrplay_api_Update_Tuner_Gr, sdrplay_api_Update_Ext1_None);
+    sdrplay_api_Update(dev_->dev, sdrplay_api_Tuner_A,
+                       sdrplay_api_Update_Ctrl_Agc, sdrplay_api_Update_Ext1_None);
+}
+
+void SdrplaySource::setGainStages(int ifgr, int lnaState)
+{
+    ifgr_ = ifgr;
+    lna_ = lnaState;
     if (!running_.load() || !params_)
         return;
     applyGain();

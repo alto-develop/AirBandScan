@@ -184,6 +184,16 @@ void RtlSdrSource::onAsync(unsigned char* buf, uint32_t len)
     dcOffRe_ = offRe;
     dcOffIm_ = offIm;
 
+    // Clipping: the 8-bit converter sits at 0 or 255 only when it is overloaded (noise alone never gets there).
+    // A block with 0.2 % or more of such samples counts as an overload event.
+    {
+        uint32_t clipped = 0;
+        for (uint32_t i = 0; i < num * 2; ++i) clipped += (buf[i] == 0) | (buf[i] == 255);
+        const double ratio = num ? (double)clipped / (double)(num * 2) : 0.0;
+        clip_.store(clip_.load() + 0.05 * (ratio - clip_.load()));
+        if (ratio >= 0.002) ++overloads_;
+    }
+
     cb_(out, (int)num);
 }
 

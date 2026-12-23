@@ -25,6 +25,8 @@ static std::atomic<bool> g_quit{false};
 
 static void onSignal(int) { g_quit = true; }
 
+static uint64_t gbToBytes(double gb) { return gb > 0 ? (uint64_t)(gb * 1e9) : 0; }
+
 static void usage()
 {
     std::printf(
@@ -100,8 +102,19 @@ int main(int argc, char** argv)
 
     app.store.setRoot(app.cfg.recordingsDir);
     app.store.load();
-    app.store.cleanup(app.cfg.retentionDays);
+    app.store.cleanup(app.cfg.retentionDays, gbToBytes(app.cfg.maxStorageGb));
     app.setStoreRoots(app.cfg);
+    app.applyLists(app.cfg);
+    app.store.setAddListener([&app](const RecordingInfo& r) { app.telegram.onRecording(r); app.quarantine.onRecording(r, app.registry); });
+    app.hub.setProvider([&app] { return app.hubSensors(); });
+    app.hub.configure(app.cfg);
+    app.refreshReceivers(app.cfg);
+    {   // evidence of real traffic from the stored recordings, so the quarantine does not start blind
+        const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        const int64_t span = (int64_t)std::max(1, app.cfg.quarantineVoiceGuardH) * 3600000;
+        for (auto& r : app.store.between(nowMs - span, nowMs + 60000))
+            if (r.voice || r.doubtful || r.keep || r.manual) app.quarantine.noteVoice(r.freqHz, r.startMs);
+    }
 
     if (!app.http.start(app.cfg.httpBind, app.cfg.httpPort,
                         [&app](const HttpRequest& r) { return app.route(r); }, err))
@@ -122,18 +135,37 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, onSignal);
 
     auto lastCleanup = std::chrono::steady_clock::now();
+    auto lastLists = lastCleanup;
     while (!g_quit)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        if (std::chrono::steady_clock::now() - lastCleanup > std::chrono::hours(1))
+        if (std::chrono::steady_clock::now() - lastLists > std::chrono::seconds(2))
+        {
+            lastLists = std::chrono::steady_clock::now();
+            app.registry.reloadIfChanged();
+        }
+        // Every minute: a size limit on a small disk cannot wait an hour.
+        if (std::chrono::steady_clock::now() - lastCleanup > std::chrono::minutes(1))
         {
             lastCleanup = std::chrono::steady_clock::now();
             int days;
+            double gb;
             {
                 std::lock_guard<std::mutex> lk(app.cfgMtx);
                 days = app.cfg.retentionDays;
+                gb = app.cfg.maxStorageGb;
             }
-            app.store.cleanup(days);
+            std::string wavPolicy;
+            int wavDays;
+            {
+                std::lock_guard<std::mutex> lk(app.cfgMtx);
+                wavPolicy = app.cfg.wavPolicy;
+                wavDays = app.cfg.wavDays;
+            }
+            app.store.cleanup(days, gbToBytes(gb));
+            int n = 0;
+            uint64_t freed = app.store.applyWavPolicy(wavPolicy == "mp3_only", wavDays, &n);
+            if (n) logWrite("[store] wav_policy: removed %d WAV files of voice recordings (the MP3 stays), %.1f MB freed", n, freed / 1048576.0);
         }
     }
 

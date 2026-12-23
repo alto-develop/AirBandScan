@@ -64,7 +64,8 @@ bool SatReceiver::start(const Config& cfg, std::string& err)
     }
     drops_ = 0;
     quit_ = false;
-    if (!src_->start(cfg.deviceIndex, [this](const float* iq, int n) { onSamples(iq, n); }, err))
+    const int index = Scanner::resolveDevice(cfg, *src_, err);
+    if (index < 0 || !src_->start(index, [this](const float* iq, int n) { onSamples(iq, n); }, err))
     {
         logWrite("[sat] start failed: %s", err.c_str());
         src_.reset();

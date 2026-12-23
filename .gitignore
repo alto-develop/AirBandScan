@@ -7,3 +7,9 @@ dist/
 build-ci-*/
 __pycache__/
 hoptest_rec/
+
+# test output
+ajtest_*/
+hoptest_*/
+ssbtest_*/
+tgtest_*/

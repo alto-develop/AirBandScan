@@ -1,9 +1,14 @@
 #include "engine/channel.h"
+#include "dsp/modulation.h"
+#include "engine/freq_registry.h"
+#include "engine/live_sink.h"
 
 #include "audio/audio_files.h"
 #include "dsp/channelizer.h"
 #include "dsp/jfft.h"
 #include "engine/classifier.h"
+#include "engine/vad.h"
+#include "engine/digital.h"
 #include "util/log.h"
 
 #include <algorithm>
@@ -26,11 +31,14 @@ struct Channel::Dsp
 {
     // NFM keeps the channel rate above the channel width so the full
     // deviation reaches the discriminator; AM only needs ~16 kHz.
-    Dsp(double fs, double offset, double bw, bool nfm)
-        : chan(fs, offset, bw, nfm ? std::max(16000.0, bw * 1.25) : 16000.0),
+    // offset: channel centre - SDR centre. For SSB the centre is 1.5 kHz inside the sideband.
+    Dsp(double fs, double offset, double bw, const std::string& mod)
+        : chan(fs, offset, bw, mod == "nfm" ? std::max(16000.0, bw * 1.25) : 16000.0),
           am(chan.outputRate()),
           fm(chan.outputRate(), std::clamp(bw * 0.2, 1500.0, 5000.0)),
-          isFm(nfm)
+          ssb(chan.outputRate(), mod != "lsb", mod == "cw" ? 700.0 : SsbDemod::kShiftHz,
+              mod == "cw" ? 400.0 : 300.0, mod == "cw" ? 1000.0 : 2800.0),
+          isFm(mod == "nfm"), isSsb(modulation::isSsb(mod))
     {
         int n = kSpgFft;
         fft.init(n);
@@ -44,7 +52,8 @@ struct Channel::Dsp
     Channelizer chan;
     AmDemod am;
     FmDemod fm;
-    bool isFm = false;
+    SsbDemod ssb;
+    bool isFm = false, isSsb = false;
     std::vector<cf> iq;          // scratch
     std::vector<float> audio;    // 8 kHz, modulation-normalised
     std::vector<float> carrier;  // carrier amplitude per audio sample
@@ -59,11 +68,32 @@ struct Channel::Dsp
 };
 
 Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
-                 double centerHz, double freqHz, uint64_t firstSample, int64_t startMs)
-    : id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
+                 double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
+                 const FreqRegistry* reg, LiveAudioSink* live)
+    : reg_(reg), live_(live), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
       firstSample_(firstSample), startMs_(startMs), lastActive_(firstSample)
 {
-    dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz, cfg.channelBwHz, cfg.modulation == "nfm");
+    // A list entry can set modulation, bandwidth and a label for its channel;
+    // empty fields fall back to the global settings.
+    double bw = cfg.channelBwHz;
+    std::string mod = cfg.modulation;
+    FreqEntry fe;
+    bool entryBw = false;
+    if (reg_ && reg_->find(freqHz, fe))
+    {
+        if (!fe.modulation.empty()) mod = fe.modulation;
+        if (fe.bandwidthHz > 0) { bw = fe.bandwidthHz; entryBw = true; }
+        label_ = fe.label;
+    }
+    mod = modulation::resolve(mod, freqHz);   // "auto": by band
+    double shift = 0.0;
+    if (modulation::isSsb(mod))
+    {
+        // freqHz is the dial frequency; the passband sits above (USB, CW) or below (LSB) it.
+        shift = modulation::shiftHz(mod);
+        if (!entryBw) bw = std::min(bw, mod == "cw" ? 1200.0 : 3200.0);
+    }
+    dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz + shift, bw, mod);
     nextSample_ = firstSample;
     thread_ = std::thread([this] { worker(); });
 }
@@ -136,6 +166,7 @@ void Channel::worker()
     {
         logWrite("[chan %d] finish failed: %s", id_, e.what());
     }
+    if (live_) live_->end(cfg_.receiverName, id_);
     finished_.store(true);
 }
 
@@ -153,9 +184,26 @@ void Channel::process(const IqBlock& b)
     size_t a0 = d.audio.size();
     if (d.isFm)
         d.fm.process(d.iq, d.audio, d.carrier);
+    else if (d.isSsb)
+        d.ssb.process(d.iq, d.audio, d.carrier);
     else
         d.am.process(d.iq, d.audio, d.carrier);
     spectrogramFeed(d.iq);
+
+    if (live_ && d.audio.size() > a0 && d.carrier.size() >= d.audio.size())
+    {
+        // Same squelch and soft limiter as the saved file, but with a running carrier reference.
+        std::vector<float> chunk(d.audio.size() - a0);
+        for (size_t i = 0; i < chunk.size(); ++i)
+        {
+            const float cv = d.carrier[a0 + i];
+            liveRef_ = std::max(liveRef_ * 0.99995f, cv);
+            const float target = liveRef_ > 1e-9f ? std::clamp((cv / liveRef_ - 0.4f) / 0.3f, 0.f, 1.f) : 0.f;
+            liveGate_ += (target - liveGate_) * (target > liveGate_ ? 0.02f : 0.005f);
+            chunk[i] = (float)(std::tanh(1.1 * d.audio[a0 + i]) * 0.89) * liveGate_;
+        }
+        live_->push(cfg_.receiverName, id_, freqHz_, chunk.data(), chunk.size());
+    }
 
     if (d.audio.size() > a0)
     {
@@ -223,7 +271,28 @@ void Channel::finish()
     }
 
     VoiceVerdict v = classifyVoice(audio, carrier, cfg_.voiceThreshold);
-    if (!v.voice && !cfg_.keepOther)
+    std::string vadErr;
+    VadResult vad;
+    if (VadEngine* ve = vadEngineFor(cfg_.vadEngine, vadErr)) vad = ve->analyse(audio, carrier);
+    // Frequency rule "voice": we know this frequency carries speech, so the
+    // recording counts as voice whatever the classifier says. The real score
+    // stays in the record.
+    FreqEntry fe;
+    const bool forced = reg_ && reg_->find(freqHz_, fe) && fe.rule == "voice";
+    bool ruleVoice = false;
+    // Optional (rule_voice_needs_speech): the rule does not apply when the VAD found no speech at all and
+    // the classifier saw no voiced audio either; interference on a voice frequency stays "not voice".
+    const bool noSpeech = cfg_.ruleVoiceNeedsSpeech && noSpeechAtAll(vad, v.voicedFrac);
+    if (forced && !v.voice && noSpeech)
+        v.reason = "frequency rule voice not applied: no speech found (VAD 0); classifier: " + v.reason;
+    else if (forced && !v.voice)
+    {
+        v.reason = "voice by frequency rule; classifier: " + v.reason;
+        v.voice = true;
+        ruleVoice = true;
+    }
+    const bool doubtful = !v.voice && v.score >= cfg_.doubtfulThreshold;
+    if (!v.voice && !doubtful && !cfg_.keepOther)
     {
         logWrite("[chan %d] %.4f MHz: not voice (%s), not kept", id_, freqHz_ / 1e6, v.reason.c_str());
         return;
@@ -250,6 +319,32 @@ void Channel::finish()
     r.peakDb = peakDb_;
     r.levelDbfs = levelN_ ? levelSum_ / levelN_ : 0.0;
     r.voice = v.voice;
+    r.label = label_;
+    r.rx = cfg_.receiverName;
+    r.hfRatio = v.hfRatio;
+    r.flatness = v.flatness;
+    r.steadyFrac = v.steadyFrac;
+    r.jamDb = jam_.load();
+    if (bw6_.load() >= 0)
+    {
+        SpectralShape sh;
+        sh.bw6Hz = bw6_.load();
+        sh.bw15Hz = bw15_.load();
+        r.bw6Hz = sh.bw6Hz;
+        r.bw15Hz = sh.bw15Hz;
+        r.digClass = guessDigital(sh, v.steadyFrac, v.flatness, v.hfRatio, v.voice).cls;
+    }
+    if (vad.valid)
+    {
+        r.vadFrac = vad.speechFrac;
+        r.vadLeadMs = vad.leadMs;
+        r.vadTailMs = vad.tailMs;
+        r.vadPauseMs = vad.longestPauseMs;
+        r.snrDb = vad.snrDb;
+        r.vadEngine = vad.engine;
+    }
+    r.doubtful = doubtful;
+    r.ruleVoice = ruleVoice;
     r.score = v.score;
     r.voicedFrac = v.voicedFrac;
     r.levelSpreadDb = v.levelSpreadDb;
@@ -277,6 +372,16 @@ void Channel::finish()
     {
         logWrite("[chan %d] cannot write %s", id_, wavPath.c_str());
         return;
+    }
+
+    {
+        // Waveform thumbnail, so the page never needs the WAV (wav_policy may remove it).
+        std::string pk = RecordingStore::peaksOf(pcm);
+        if (std::FILE* f = std::fopen(store_.path(r.id, ".peaks").c_str(), "wb"))
+        {
+            std::fwrite(pk.data(), 1, pk.size(), f);
+            std::fclose(f);
+        }
     }
 
     // Spectrogram rows for the same time span.

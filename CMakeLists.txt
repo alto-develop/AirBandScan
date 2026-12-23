@@ -231,6 +231,11 @@ add_executable(config_test EXCLUDE_FROM_ALL tests/config_test.cpp src/engine/con
 target_include_directories(config_test PRIVATE src)
 target_link_libraries(config_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
+# modulation = auto / cw: ninja -C build modulation_test && ./build/modulation_test
+add_executable(modulation_test EXCLUDE_FROM_ALL tests/modulation_test.cpp src/engine/config.cpp src/engine/freq_registry.cpp src/sdr/rtl_tcp_source.cpp src/util/log.cpp)
+target_include_directories(modulation_test PRIVATE src)
+target_link_libraries(modulation_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+
 # Classifier features on synthetic audio: ninja -C build classifier_test && ./build/classifier_test
 add_executable(classifier_test EXCLUDE_FROM_ALL tests/classifier_test.cpp src/engine/classifier.cpp)
 target_include_directories(classifier_test PRIVATE src)

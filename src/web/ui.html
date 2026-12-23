@@ -343,7 +343,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
             <input type="file" id="lsFile" accept=".csv,text/csv,text/plain">
             <label class="hint" title="For lists taken from AIP / OpenAIP: 120.705 becomes 120.700, 120.710 becomes 120.708333. A header column called channel does the same."><input type="checkbox" id="lsChan"> 8.33 kHz channel names</label>
             <button class="btn sm" id="lsImport">Import CSV</button>
-            <span class="hint">Columns: <span class="mono">freq_mhz,label,modulation,bandwidth_hz,rule</span> (header optional; modulation = am / nfm / usb / lsb, for SSB the frequency is the dial; rule = auto / voice / ignore)</span>
+            <span class="hint">Columns: <span class="mono">freq_mhz,label,modulation,bandwidth_hz,rule</span> (header optional; modulation = am / nfm / usb / lsb / cw / auto, for SSB the frequency is the dial; rule = auto / voice / ignore)</span>
           </div>
         </div>
       </div>
@@ -458,7 +458,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <div class="field"><span></span><span class="hint">Each receiver follows its own mode. In <i>Lists only</i> the scan ranges are replaced by the listed frequencies of this receiver's <i>Active lists</i> (also settable per receiver); tick the box to also limit them to the scan ranges. Manage lists on the Frequencies page.</span></div>
           <label class="field"><span>Ignore (MHz)</span><input type="text" name="ignored" class="mono"></label>
           <div class="field"><span></span><span class="hint">Single channels or ranges never recorded (ACARS, VDL2, ATIS…).</span></div>
-          <label class="field"><span>Modulation</span><select name="modulation" id="fMod"><option value="am">AM (airband)</option><option value="nfm">NFM (narrow FM)</option><option value="usb">USB (HF, upper sideband)</option><option value="lsb">LSB (lower sideband)</option></select></label>
+          <label class="field"><span>Modulation</span><select name="modulation" id="fMod"><option value="am">AM (airband)</option><option value="nfm">NFM (narrow FM)</option><option value="usb">USB (HF, upper sideband)</option><option value="lsb">LSB (lower sideband)</option><option value="cw">CW (Morse, 700 Hz tone)</option><option value="auto">Auto (HF by band)</option></select></label>
           <label class="field"><span>Channel raster</span><select name="channel_step_khz" id="fStep"><option value="8.333333">8.33 kHz</option><option value="25">25 kHz</option><option value="12.5">12.5 kHz</option><option value="6.25">6.25 kHz</option><option value="5">5 kHz</option><option value="0">off</option></select></label>
           <label class="field"><span>Channel width (kHz)</span><input type="number" name="channel_bw_khz" step="0.5" min="3" max="25"></label>
           <label class="field"><span>Start level (dB over noise)</span><input type="number" name="start_level_db" step="0.5"></label>

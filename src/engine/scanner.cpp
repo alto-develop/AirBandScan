@@ -1,4 +1,5 @@
 #include "engine/scanner.h"
+#include "dsp/modulation.h"
 #include "engine/digital.h"
 #include "engine/freq_registry.h"
 #include "engine/quarantine.h"
@@ -755,7 +756,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         double idx = sw > 0 ? sf / sw : p;
         double f = centerHz_ + (idx - N_ / 2) * binHz_;
         // SSB is not on the airband raster: snap to 100 Hz (the dial is worked out below).
-        const double snap = (cfg_.modulation == "usb" || cfg_.modulation == "lsb") ? 100.0 : cfg_.channelStepHz;
+        const double snap = modulation::isSsb(modulation::resolve(cfg_.modulation, f)) ? 100.0 : cfg_.channelStepHz;
         if (snap > 0) f = std::round(f / snap) * snap;
         if (f < windows_[cur_].lo || f > windows_[cur_].hi || ignored(f)) continue;
         if (quar_)
@@ -777,10 +778,11 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
             // SSB: the peak is the middle of the sideband, a channel is named by its dial frequency.
             std::string mod = cfg_.modulation;
             if (hit && !fe.modulation.empty()) mod = fe.modulation;
-            if (mod == "usb" || mod == "lsb")
+            mod = modulation::resolve(mod, f);
+            if (modulation::isSsb(mod))
             {
                 if (hit) f = fe.freqHz;
-                else f = std::round((f - (mod == "usb" ? 1500.0 : -1500.0)) / 100.0) * 100.0;
+                else f = std::round((f - modulation::shiftHz(mod)) / 100.0) * 100.0;
             }
         }
 

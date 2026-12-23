@@ -388,6 +388,8 @@ the **real** frequencies: `ranges = 2-15` is heard at 127-140 MHz. It is meant f
 The same works with an RSP1 (or any other SDR) and an RTL-SDR.
 
 `modulation = usb` or `lsb` (global, per receiver or per list entry: column `modulation`) selects the SSB demodulator (300-2800 Hz audio, slow AGC).
+`modulation = cw` is a Morse mode: USB with a narrow 400-1000 Hz filter and a 700 Hz tone (the frequency is the carrier; no decoder, just a clean audible tone).
+`modulation = auto` picks the mode by band: below 30 MHz AM inside the shortwave broadcast segments, otherwise LSB below 10 MHz and USB above; 30 MHz and up stays AM. A list entry's `modulation` column always wins, so put `usb`/`lsb`/`am` there for exceptions (e.g. Volmet). Note: with the default `modulation = am` an HF receiver demodulates SSB/CW as AM and the recordings sound like noise.
 The frequency of an SSB entry is the **dial** (suppressed carrier) frequency, for example `5.505,Volmet,usb`.
 
 * Use **lists** for SSB (`scan_mode = lists`): the dial is exact there, so the audio has the right pitch and is classified as voice.

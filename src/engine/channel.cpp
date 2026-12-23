@@ -1,4 +1,5 @@
 #include "engine/channel.h"
+#include "dsp/modulation.h"
 #include "engine/freq_registry.h"
 #include "engine/live_sink.h"
 
@@ -35,8 +36,9 @@ struct Channel::Dsp
         : chan(fs, offset, bw, mod == "nfm" ? std::max(16000.0, bw * 1.25) : 16000.0),
           am(chan.outputRate()),
           fm(chan.outputRate(), std::clamp(bw * 0.2, 1500.0, 5000.0)),
-          ssb(chan.outputRate(), mod != "lsb"),
-          isFm(mod == "nfm"), isSsb(mod == "usb" || mod == "lsb")
+          ssb(chan.outputRate(), mod != "lsb", mod == "cw" ? 700.0 : SsbDemod::kShiftHz,
+              mod == "cw" ? 400.0 : 300.0, mod == "cw" ? 1000.0 : 2800.0),
+          isFm(mod == "nfm"), isSsb(modulation::isSsb(mod))
     {
         int n = kSpgFft;
         fft.init(n);
@@ -83,12 +85,13 @@ Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
         if (fe.bandwidthHz > 0) { bw = fe.bandwidthHz; entryBw = true; }
         label_ = fe.label;
     }
+    mod = modulation::resolve(mod, freqHz);   // "auto": by band
     double shift = 0.0;
-    if (mod == "usb" || mod == "lsb")
+    if (modulation::isSsb(mod))
     {
-        // freqHz is the dial frequency; the passband sits above (USB) or below (LSB) it.
-        shift = mod == "usb" ? SsbDemod::kShiftHz : -SsbDemod::kShiftHz;
-        if (!entryBw) bw = std::min(bw, 3200.0);
+        // freqHz is the dial frequency; the passband sits above (USB, CW) or below (LSB) it.
+        shift = modulation::shiftHz(mod);
+        if (!entryBw) bw = std::min(bw, mod == "cw" ? 1200.0 : 3200.0);
     }
     dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz + shift, bw, mod);
     nextSample_ = firstSample;

@@ -337,14 +337,16 @@ public:
     static constexpr double kAudioRate = 8000.0;
     static constexpr double kShiftHz = 1500.0;
 
-    SsbDemod(double inRate, bool upper) : inRate_(inRate)
+    // shiftHz: how far inside the sideband the channel centre sits; hp/lp: audio passband.
+    // Voice: 1500 Hz, 300-2800 Hz. CW: 700 Hz tone, 400-1000 Hz.
+    SsbDemod(double inRate, bool upper, double shiftHz = kShiftHz, double hpHz = 300.0, double lpHz = 2800.0) : inRate_(inRate)
     {
-        const double w = 2.0 * M_PI * kShiftHz / inRate * (upper ? 1.0 : -1.0);
+        const double w = 2.0 * M_PI * shiftHz / inRate * (upper ? 1.0 : -1.0);
         rot_ = std::complex<double>(std::cos(w), std::sin(w));
-        hp1_ = Biquad::highpass(inRate, 300.0);
-        hp2_ = Biquad::highpass(inRate, 300.0);
-        lp1_ = Biquad::lowpass(inRate, 2800.0);
-        lp2_ = Biquad::lowpass(inRate, 2800.0);
+        hp1_ = Biquad::highpass(inRate, hpHz);
+        hp2_ = Biquad::highpass(inRate, hpHz);
+        lp1_ = Biquad::lowpass(inRate, lpHz);
+        lp2_ = Biquad::lowpass(inRate, lpHz);
         envAtt_ = (float)(1.0 - std::exp(-1.0 / (0.005 * inRate)));
         envRel_ = (float)(1.0 - std::exp(-1.0 / (0.400 * inRate)));
         agcAtt_ = (float)(1.0 - std::exp(-1.0 / (0.005 * inRate)));

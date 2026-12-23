@@ -1,4 +1,5 @@
 #include "engine/freq_registry.h"
+#include "dsp/modulation.h"
 
 #include "util/log.h"
 
@@ -182,9 +183,9 @@ bool FreqRegistry::parseCsv(const std::string& text, const std::string& list,
         else if (!trim(at(f, 1)).empty()) e.label = at(f, 1);
         e.modulation = lower(trim(at(f, 2)));
         if (e.modulation == "fm") e.modulation = "nfm";
-        if (e.modulation != "" && e.modulation != "am" && e.modulation != "nfm" && e.modulation != "usb" && e.modulation != "lsb")
+        if (e.modulation != "" && !modulation::valid(e.modulation))
         {
-            err = "line " + std::to_string(no) + ": modulation must be am, nfm, usb or lsb";
+            err = "line " + std::to_string(no) + ": modulation must be am, nfm, usb, lsb, cw or auto";
             return false;
         }
         if (!trim(at(f, 3)).empty())

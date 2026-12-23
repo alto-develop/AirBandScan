@@ -1,4 +1,5 @@
 #include "engine/config.h"
+#include "dsp/modulation.h"
 
 #include "sdr/rtl_tcp_source.h"
 
@@ -285,9 +286,9 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "modulation")
         {
             std::string m = v == "fm" ? "nfm" : v;
-            if (m != "am" && m != "nfm" && m != "usb" && m != "lsb")
+            if (!modulation::valid(m))
             {
-                err = "modulation: expected am, nfm, usb or lsb";
+                err = "modulation: expected am, nfm, usb, lsb, cw or auto";
                 return false;
             }
             c.modulation = m;

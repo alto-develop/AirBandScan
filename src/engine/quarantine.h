@@ -12,6 +12,9 @@
 // frequency, so the strikes above never add up. With it on, the strikes are also counted per
 // neighbourhood (+-`wideband_radius_khz`); two ghosts that open together on one receiver count double.
 // A neighbourhood pause swallows only weak detections (`wideband_max_peak_db`): a strong call gets through.
+// Optional `ignore_skirt` (needs ignore_wideband): paused neighbourhoods whose edges are within `skirt_merge_khz`
+// merge into one wide zone (at most +-`skirt_max_khz`), so a spur comb around a strong carrier or an analogue TV
+// sound carrier becomes one zone instead of dozens of silenced frequencies. Never across recent voice.
 // Voice rules, voice/doubtful/Keep/manual recordings and strong signals (a DMR beacon, say) are never touched.
 #pragma once
 
@@ -65,9 +68,13 @@ private:
     bool voiceRecently(double f, double tolHz, int64_t now) const;
     Entry* findZone(double f);
     void zoneStrike(double f, int weight, int64_t now);
+    void mergeSkirt(double centre, int64_t now);
+    bool voiceInSpan(double lo, double hi, int64_t now) const;
     mutable std::mutex mtx_;
     bool on_ = false, exact_ = false, wb_ = false;
     double wbRadiusHz_ = 25000, wbMaxPeakDb_ = 12;
+    bool skirt_ = false;
+    double skirtMergeHz_ = 100000, skirtMaxHz_ = 250000;
     struct Seen { int64_t startMs, arrivedMs; std::string rx; double freqHz; bool paired; };
     std::vector<Seen> seen_;       // recent ghosts, to find ones that opened together
     std::vector<Entry> zones_;

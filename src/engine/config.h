@@ -104,6 +104,9 @@ struct Config
     int    quarantineVoiceGuardH = 6;    // global: a frequency with voice/doubtful/Keep recordings in the last N hours is never paused (0 = off)
     bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
     double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)
+    bool   ignoreSkirt = false;          // global, opt-in (needs ignore_wideband): neighbouring paused zones merge into one wide "skirt" (spur comb of a strong carrier, TV sound)
+    double skirtMergeKhz = 100;          // zones whose edges are at most this far apart are merged
+    double skirtMaxKhz = 250;            // largest half-width of a merged skirt
     double widebandMaxPeakDb = 12;       // only detections this weak (dB above noise) are swallowed; a strong call always gets through
     bool   ruleVoiceNeedsSpeech = false; // per receiver: a frequency rule `voice` does not make a recording voice when the VAD found no speech in it at all
     int    wavDays = 0;      // with keep: drop the WAV of voice recordings older than this many days (0 = never)

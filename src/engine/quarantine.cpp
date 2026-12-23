@@ -20,6 +20,9 @@ void Quarantine::configure(const Config& c)
     on_ = exact_ || wb_;
     wbRadiusHz_ = c.widebandRadiusKhz * 1000.0;
     wbMaxPeakDb_ = c.widebandMaxPeakDb;
+    skirt_ = c.ignoreSkirt && c.ignoreWideband;
+    skirtMergeHz_ = c.skirtMergeKhz * 1000.0;
+    skirtMaxHz_ = c.skirtMaxKhz * 1000.0;
     strikes_ = c.quarantineStrikes;
     minutes_ = c.quarantineMinutes;
     maxMinutes_ = std::max(c.quarantineMinutes, c.quarantineMaxMinutes);
@@ -63,6 +66,47 @@ Quarantine::Entry* Quarantine::findZone(double f)
     return best;
 }
 
+bool Quarantine::voiceInSpan(double lo, double hi, int64_t now) const
+{
+    if (voiceGuardH_ <= 0) return false;
+    const int64_t span = (int64_t)voiceGuardH_ * 3600000, klo = key(lo), khi = key(hi);
+    for (auto& p : voice_)
+        if (p.first >= klo && p.first <= khi && now - p.second <= span) return true;
+    return false;
+}
+
+// The zone around `centre` has just started a pause: absorb other paused zones close to it.
+void Quarantine::mergeSkirt(double centre, int64_t now)
+{
+    for (bool again = true; again;)
+    {
+        again = false;
+        Entry* a = nullptr;
+        for (auto& z : zones_) if (std::fabs(z.freqHz - centre) <= z.radiusHz + 1.0 && z.untilMs > now) { a = &z; break; }
+        if (!a) return;
+        for (size_t i = 0; i < zones_.size(); ++i)
+        {
+            Entry& b = zones_[i];
+            if (&b == a || b.untilMs <= now) continue;
+            if (std::fabs(b.freqHz - a->freqHz) - a->radiusHz - b.radiusHz > skirtMergeHz_) continue;   // gap between the edges
+            const double lo = std::min(a->freqHz - a->radiusHz, b.freqHz - b.radiusHz);
+            const double hi = std::max(a->freqHz + a->radiusHz, b.freqHz + b.radiusHz);
+            if ((hi - lo) / 2.0 > skirtMaxHz_ || voiceInSpan(lo, hi, now)) continue;
+            a->freqHz = std::round((lo + hi) / 2.0 / 1000.0) * 1000.0;
+            a->radiusHz = (hi - lo) / 2.0;
+            a->level = std::max(a->level, b.level);
+            a->untilMs = std::max(a->untilMs, b.untilMs);
+            a->lastMs = std::max(a->lastMs, b.lastMs);
+            a->skipped += b.skipped;
+            centre = a->freqHz;
+            zones_.erase(zones_.begin() + i);
+            logWrite("[antijam] skirt: neighbouring zones merged into %.4f MHz (+-%.0f kHz)", a->freqHz / 1e6, a->radiusHz / 1e3);
+            again = true;
+            break;
+        }
+    }
+}
+
 void Quarantine::zoneStrike(double f, int weight, int64_t now)
 {
     Entry* z = findZone(f);
@@ -90,6 +134,7 @@ void Quarantine::zoneStrike(double f, int weight, int64_t now)
         z->strikes = 0;
         ++z->level;
         logWrite("[antijam] weak steady signals around %.4f MHz (+-%.0f kHz): only weak detections are skipped for %lld min", z->freqHz / 1e6, z->radiusHz / 1e3, (long long)minutes);
+        if (skirt_) mergeSkirt(z->freqHz, now);   // may erase zones: z is not used after this
     }
 }
 

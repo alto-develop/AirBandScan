@@ -304,6 +304,66 @@ int main()
         q.configure(c);
         CHECK(!q.blocked(120.68e6, 8));
     }
+
+    // ignore_skirt: neighbouring paused zones merge into one wide zone (spur comb, TV sound)
+    {
+        auto mk = [](bool skirt) {
+            Config c;
+            c.quarantine = false; c.ignoreWideband = true; c.ignoreSkirt = skirt;
+            c.quarantineStrikes = 3; c.quarantineMinutes = 30; c.quarantineMaxMinutes = 120;
+            c.widebandRadiusKhz = 25; c.widebandMaxPeakDb = 12;
+            c.skirtMergeKhz = 100; c.skirtMaxKhz = 250;
+            return c;
+        };
+        auto ghost = [](double mhz, int64_t start, double peak) {
+            RecordingInfo r;
+            r.freqHz = mhz * 1e6; r.startMs = start; r.rx = "main"; r.peakDb = peak;
+            r.steadyFrac = 0.95; r.vadFrac = 0; r.durationMs = 12000;
+            return r;
+        };
+        FreqRegistry reg;
+        reg.setDir("ajtest_lists");
+        auto comb = [&](Quarantine& q, std::initializer_list<double> spurs) {
+            int64_t t = 10000000;
+            for (double f : spurs)
+                for (int i = 0; i < 3; ++i) q.onRecording(ghost(f, t += 60000, 6.0), reg);   // 3 strikes -> pause
+        };
+        // off: each spur is its own zone, the gap between them is not covered
+        {
+            Quarantine q; q.configure(mk(false));
+            comb(q, {127.18, 127.26});
+            CHECK(q.blocked(127.18e6, 6) && q.blocked(127.26e6, 6));
+            CHECK(!q.blocked(127.22e6, 6));
+            CHECK(q.list().size() == 2);
+        }
+        // on: one zone 127.155..127.285 covers the gap; strong signals and far frequencies pass
+        {
+            Quarantine q; q.configure(mk(true));
+            comb(q, {127.18, 127.26});
+            CHECK(q.list().size() == 1);
+            CHECK(q.blocked(127.22e6, 6));        // a new spur inside the skirt is swallowed at once
+            CHECK(!q.blocked(127.22e6, 20));      // ...but a strong call gets through
+            CHECK(!q.blocked(127.40e6, 6));       // outside
+            comb(q, {127.34});                    // next spur 80 kHz away: merged as well (half-width 92 kHz)
+            CHECK(q.list().size() == 1 && q.blocked(127.30e6, 6));
+            CHECK(q.release(127.22e6) && !q.blocked(127.22e6, 6));
+        }
+        // too wide: stays separate beyond skirt_max
+        {
+            Config c = mk(true); c.skirtMaxKhz = 50;
+            Quarantine q; q.configure(c);
+            comb(q, {127.18, 127.26});
+            CHECK(q.list().size() == 2);
+        }
+        // recent voice inside the span: no merge
+        {
+            Quarantine q; q.configure(mk(true));
+            q.noteVoice(127.22e6, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+            comb(q, {127.18, 127.26});
+            CHECK(q.list().size() == 2);
+            CHECK(!q.blocked(127.22e6, 6));
+        }
+    }
     std::printf(failures ? "FAILED\n" : "PASS\n");
     return failures ? 1 : 0;
 }

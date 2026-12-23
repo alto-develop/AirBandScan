@@ -198,6 +198,9 @@ std::map<std::string, std::string> Config::toMap() const
     m["ignore_wideband"] = ignoreWideband ? "1" : "0";
     m["wideband_radius_khz"] = num(widebandRadiusKhz, 0);
     m["wideband_max_peak_db"] = num(widebandMaxPeakDb, 1);
+    m["ignore_skirt"] = ignoreSkirt ? "1" : "0";
+    m["skirt_merge_khz"] = num(skirtMergeKhz, 0);
+    m["skirt_max_khz"] = num(skirtMaxKhz, 0);
     m["rule_voice_needs_speech"] = ruleVoiceNeedsSpeech ? "1" : "0";
     m["retention_days"] = std::to_string(retentionDays);
     m["max_storage_gb"] = num(maxStorageGb, 3);
@@ -428,6 +431,9 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             (key == "antenna" ? c.antenna : key == "filter" ? c.filter : c.site) = v;
         }
         else if (key == "wideband_radius_khz") { if (!needNum(5, 100)) return false; c.widebandRadiusKhz = d; }
+        else if (key == "ignore_skirt") c.ignoreSkirt = toBool(v);
+        else if (key == "skirt_merge_khz") { if (!needNum(25, 300)) return false; c.skirtMergeKhz = d; }
+        else if (key == "skirt_max_khz") { if (!needNum(50, 500)) return false; c.skirtMaxKhz = d; }
         else if (key == "wideband_max_peak_db") { if (!needNum(3, 30)) return false; c.widebandMaxPeakDb = d; }
         else if (key == "rule_voice_needs_speech") c.ruleVoiceNeedsSpeech = toBool(v);
         else if (key == "wav_days") { if (!needNum(0, 3650)) return false; c.wavDays = (int)d; }
@@ -474,7 +480,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

@@ -540,6 +540,12 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    (class `narrow`/`12k5`). Strong signals (a DMR beacon, say), frequencies with the rule `voice` and real traffic in the same channel
    (which resets the count) are never affected. Pauses use the same `quarantine_strikes/minutes/max_minutes`; it works without
    `quarantine = 1`. The neighbourhoods are shown in Settings → Anti-jam with a `±kHz` and can be released there.
+   **Skirt** (`ignore_skirt = 1`, global, default off; needs `ignore_wideband`): a strong carrier with a comb of spurs around it (a digital
+   interferer, say) or an analogue TV sound carrier (a ~50-100 kHz hump) produces dozens of separate silenced frequencies. With this option a paused
+   neighbourhood whose edge is within `skirt_merge_khz` (default 100) of another paused one merges with it into one zone, up to
+   ±`skirt_max_khz` (default 250). Spurs that appear later inside the skirt are swallowed at once; strong calls (above `wideband_max_peak_db`) still
+   get through, and zones never merge across a frequency with voice, doubtful, Keep or manual recordings in the last `quarantine_voice_guard_h` hours.
+   Release in Settings → Anti-jam removes the whole skirt.
 5. **Rule `voice` needs speech** (`rule_voice_needs_speech = 1`, per receiver, default off). On a frequency where the list rule `voice` makes every
    recording voice, a recording in which the VAD found no speech at all (and the classifier no voiced audio) stays "not voice" instead (the reason says
    so). The frequency itself is never silenced. Needs `vad_engine = builtin`.
@@ -553,6 +559,9 @@ quarantine_minutes = 30
 ignore_wideband = 1             ; optional
 wideband_radius_khz = 25
 wideband_max_peak_db = 12
+ignore_skirt = 1                ; optional, merges neighbouring zones
+skirt_merge_khz = 100
+skirt_max_khz = 250
 ```
 
 Test: `ninja -C build antijam_test && ./build/antijam_test`.

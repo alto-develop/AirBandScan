@@ -139,7 +139,12 @@ SDR -> scanner raw IQ block (shared_ptr)
 * The receiver sits on one scan window for `dwell_ms` (500 ms) when idle; capture is possible while a channel is active.
   The usable bandwidth is the SDR window (not the 16 kHz channel), which is enough for wide structures but only within
   the current window.
-* Not yet verified: real-time decimation cost on the i3-6100 with several receivers, and the exact set of capture
+* **Prototype measured** (`dataset_bench = 1`, `iq_tap_test`, sandbox x86 core): decimating 2.4 MS/s to 32 kHz costs about
+  **3-4 % of one core**, slowest block 0.6 ms, 0 dropped, ~30x real-time headroom; with a stuck worker `offer()` stays
+  at ~0.001 ms and blocks are dropped and counted. `GET /api/dataset` and a log line every minute report it per receiver.
+  The prototype decimates every block (the worst case); real capture would run only while a candidate is active.
+* Not yet verified: the same cost on the i3-6100 with several receivers (run with `dataset_bench = 1` and read
+  `/api/dataset`), and  on the i3-6100 with several receivers, and the exact set of capture
   profiles. These need a prototype measurement before the geometry parameters are fixed.
 
 **URH Dataset Studio v1 registry zip (checked):** `class_registry.json/.py` exist (IDs 0-12, `mixed` experimental);

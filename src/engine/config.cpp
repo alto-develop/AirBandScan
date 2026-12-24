@@ -198,6 +198,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["ignore_wideband"] = ignoreWideband ? "1" : "0";
     m["wideband_radius_khz"] = num(widebandRadiusKhz, 0);
     m["wideband_max_peak_db"] = num(widebandMaxPeakDb, 1);
+    m["dataset_bench"] = datasetBench ? "1" : "0";
     m["ignore_skirt"] = ignoreSkirt ? "1" : "0";
     m["skirt_merge_khz"] = num(skirtMergeKhz, 0);
     m["skirt_max_khz"] = num(skirtMaxKhz, 0);
@@ -431,6 +432,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             (key == "antenna" ? c.antenna : key == "filter" ? c.filter : c.site) = v;
         }
         else if (key == "wideband_radius_khz") { if (!needNum(5, 100)) return false; c.widebandRadiusKhz = d; }
+        else if (key == "dataset_bench") c.datasetBench = toBool(v);
         else if (key == "ignore_skirt") c.ignoreSkirt = toBool(v);
         else if (key == "skirt_merge_khz") { if (!needNum(25, 300)) return false; c.skirtMergeKhz = d; }
         else if (key == "skirt_max_khz") { if (!needNum(50, 500)) return false; c.skirtMaxKhz = d; }

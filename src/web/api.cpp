@@ -1111,6 +1111,26 @@ HttpResponse App::route(const HttpRequest& req)
         o << "]}";
         return HttpResponse::json(o.str());
     }
+    // ---- Dataset capture prototype (dataset_bench): cost of the raw-IQ side listener, read-only ----
+    if (p == "/api/dataset")
+    {
+        std::ostringstream o;
+        o << "{\"prototype\":true,\"receivers\":[";
+        bool first = true;
+        std::lock_guard<std::mutex> lk(rxMtx);
+        for (auto& r : rxs)
+        {
+            Scanner::Status s = r->sc->status();
+            if (!first) o << ',';
+            first = false;
+            o << "{\"name\":" << jsonEscape(r->name) << ",\"bench\":" << (s.tapOn ? "true" : "false")
+              << ",\"blocks\":" << s.tapBlocks << ",\"dropped\":" << s.tapDropped << ",\"queue_max\":" << s.tapQueueMax
+              << ",\"busy_pct_of_core\":" << fmt(s.tapBusyPct, 1) << ",\"slowest_block_ms\":" << fmt(s.tapMaxBlockMs, 1)
+              << ",\"out_rate_hz\":" << fmt(s.tapOutHz, 0) << '}';
+        }
+        o << "]}";
+        return HttpResponse::json(o.str());
+    }
     // ---- State of the radio environment for other programs (RF Analytics Hub): read-only ----
     if (p == "/api/interference")
     {

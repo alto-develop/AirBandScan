@@ -17,6 +17,7 @@
 
 #include "dsp/jfft.h"
 #include "engine/channel.h"
+#include "engine/iq_tap.h"
 #include "engine/config.h"
 #include "engine/gain_guard.h"
 #include "engine/recording_store.h"
@@ -85,6 +86,10 @@ public:
         int64_t lastOverloadMs = 0;      // last time the overload counter grew
         uint64_t overloadsLastMin = 0;
         int overloadsThreshold = 1;      // events per minute that count as trouble
+        // dataset_bench prototype (IqTap)
+        bool tapOn = false;
+        uint64_t tapBlocks = 0, tapDropped = 0, tapQueueMax = 0;
+        double tapBusyPct = 0, tapMaxBlockMs = 0, tapOutHz = 0;
     };
 
     struct Spectrum
@@ -176,6 +181,8 @@ private:
     int guardMaxLevel_ = 0, guardLnaSteps_ = 0, guardBaseIfgr_ = 0, guardBaseLna_ = 0;
     bool guardOn_ = false;
     Config cfg_;
+    std::unique_ptr<IqTap> tap_;   // dataset_bench prototype; null when off
+    int64_t tapLogMs_ = 0;
     std::unique_ptr<SdrSource> src_;
     std::thread thread_;
     std::atomic<bool> running_{false};

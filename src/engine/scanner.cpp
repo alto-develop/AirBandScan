@@ -327,6 +327,8 @@ bool Scanner::start(const Config& cfg, std::string& err)
     avgRing_.clear();
     fftFill_ = welchN_ = 0;
     ws_.assign(windows_.size(), WinState{});
+    tap_.reset();
+    if (cfg.datasetBench) tap_ = std::make_unique<IqTap>(fs_, 25000.0, 32000.0);   // VHF_25K draft profile
     ring_.assign((size_t)(fs_ * (cfg.prerollMs / 1000.0 + 0.1)) * 2 + 2, 0.f);
     ringPos_ = ringCount_ = 0;
     active_.clear();
@@ -385,6 +387,7 @@ void Scanner::stop()
     quit_ = true;
     qCv_.notify_all();
     if (thread_.joinable()) thread_.join();
+    tap_.reset();
     if (src_)
     {
         src_->stop();
@@ -398,6 +401,7 @@ void Scanner::stop()
     running_ = false;
     std::lock_guard<std::mutex> lk(snapMtx_);
     status_.running = false;
+    status_.tapOn = false;
     status_.live.clear();
 }
 
@@ -495,6 +499,7 @@ void Scanner::dspLoop()
         ringHeadSample_ = sample_;
 
         IqBlockPtr shared = b;
+        if (tap_) tap_->offer(shared);   // side listener: never waits
         for (auto& a : active_) a.ch->push(shared);
 
         // Welch FFT accumulation; a frame every K_ FFTs.
@@ -877,6 +882,22 @@ void Scanner::guardTick()
     const int64_t now = nowMs();
     if (now - guardLast_ < 1000) return;
     guardLast_ = now;
+    if (tap_)
+    {
+        const IqTap::Stats t = tap_->stats();
+        {
+            std::lock_guard<std::mutex> lk(snapMtx_);
+            status_.tapOn = true;
+            status_.tapBlocks = t.blocks; status_.tapDropped = t.dropped; status_.tapQueueMax = t.queueMax;
+            status_.tapBusyPct = t.busyPct; status_.tapMaxBlockMs = t.maxBlockMs; status_.tapOutHz = t.outRateHz;
+        }
+        if (now - tapLogMs_ >= 60000)
+        {
+            tapLogMs_ = now;
+            logWrite("[dataset-bench] %.1f%% of one core, %llu blocks, %llu dropped, queue max %zu, slowest block %.1f ms (%.0f -> %.0f Hz)",
+                     t.busyPct, (unsigned long long)t.blocks, (unsigned long long)t.dropped, t.queueMax, t.maxBlockMs, fs_, t.outRateHz);
+        }
+    }
     {   // overload bookkeeping (also reported without the guard)
         const uint64_t ov = src_->overloads();
         std::lock_guard<std::mutex> lk(snapMtx_);

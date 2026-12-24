@@ -37,6 +37,7 @@ int main()
             CHECK(!w.fromMap({{"wideband_radius_khz", "500"}}, e));
             CHECK(w.fromMap({{"ignore_skirt", "1"}, {"skirt_merge_khz", "80"}, {"skirt_max_khz", "300"}}, e) && w.ignoreSkirt && w.skirtMergeKhz == 80 && w.skirtMaxKhz == 300 && w.toMap().at("ignore_skirt") == "1");
             CHECK(!w.fromMap({{"skirt_max_khz", "900"}}, e));
+            CHECK(!w.datasetBench && w.fromMap({{"dataset_bench", "1"}}, e) && w.datasetBench && w.toMap().at("dataset_bench") == "1");
             Config id;
             CHECK(id.fromMap({{"sensor_id", "abs_node01_hf_rsp1"}, {"antenna", "loop 5-30 MHz"}, {"filter", "none"}, {"site", "roof"}}, e) &&
                   id.sensorId == "abs_node01_hf_rsp1" && id.antenna == "loop 5-30 MHz" && id.site == "roof" && id.toMap().at("sensor_id") == "abs_node01_hf_rsp1");

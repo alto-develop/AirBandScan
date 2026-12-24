@@ -49,6 +49,7 @@ int main()
     std::filesystem::remove_all("ssbtest_lists");
     reg.reload(e);
 
+    c.datasetBench = true;   // the raw-IQ side listener must not change what is recorded
     auto a = run(c, reg, 22, "ssbtest_rec1");
     std::printf("search mode: %zu recordings\n", a.size());
     for (auto& r : a)
@@ -61,6 +62,7 @@ int main()
         CHECK(std::fabs(a[0].freqHz - 6.0e6) < 2500.0);
     }
 
+    c.datasetBench = false;
     // Lists mode: the dial is known exactly, entry says USB.
     reg.importCsv("hf", "freq_mhz,label,modulation\n6.0,Volmet,usb\n", e);
     reg.setActive("");

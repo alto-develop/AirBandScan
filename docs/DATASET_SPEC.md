@@ -120,6 +120,16 @@ SDR -> scanner raw IQ block (shared_ptr)
   A full queue or an unavailable disk means the candidate is skipped and a diagnostic is logged; the scanner never waits.
 * Decision sources: voice and doubtful never enter; "not voice" must come from reliable evidence (VAD without speech
   plus the classifier reason, not a single VAD miss); uncertain cases keep nothing.
+* **Operator-declared non-voice ranges (the one exception).** The operator may mark a frequency range as a "known
+  non-voice broadcast source" (e.g. the sound carrier of analogue TV, `service_type = analog_tv_audio`,
+  class candidate `broadcast_signal`). For such a range, IQ candidates may enter the quarantine even when the classifier is
+  unsure (programme audio can look like speech), because the human decided "not voice" in advance for the whole range, not
+  the automation. Rules: opt-in per range (planned key `dataset_nonvoice_ranges`, empty by default), only the ranges the
+  operator lists, still capped by the same TTL/quota, samples keep `source_confirmed = false` until reviewed, and the
+  range must not contain channels used for air traffic voice. It is independent of `ignored` (a range can be both
+  ignored for recording and used for capture, which needs the listener to see it; to be settled in the capture module).
+* Default candidates stay as decided: only recordings classified "not voice" (steady / tone / data, no speech), such as the
+  repeated 133.4917 MHz cards; doubtful and voice never enter outside the operator-declared ranges.
 * Quarantine: separate directory, **TTL 7 days, 1 GB** (oldest unconfirmed candidates are removed first); confirmed
   samples move to the dataset and are not subject to TTL/quota. Voice-confirmed or rejected candidates are deleted at once.
 * Consequence for the first version: a recording that is only later declared "not voice" in To review can be exported

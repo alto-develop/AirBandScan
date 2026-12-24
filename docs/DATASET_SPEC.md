@@ -1,0 +1,163 @@
+# Dataset capture and signal-class registry: specification v1 (draft)
+
+Status: **specification only, no behaviour of the scanner changes.** Dataset capture is a separate, optional,
+default-off module; it never blocks or alters scanning, demodulation, VAD, classification, recording or the API.
+Work happens in `feature/freq-lists-review` (the sandbox branch `feature/test-develop-gt` is not touched).
+
+## 1. Scope and principles
+
+1. AirBandScan stays a full VHF/HF scanner; dataset capture is an add-on branch of the IQ stream.
+2. YOLO is an assistant: `candidate -> YOLO suggestion -> To review -> human confirmation`. YOLO never changes
+   voice / ignore / keep decisions and never silences a frequency.
+3. Only **confirmed non-voice** samples enter a dataset. Voice and doubtful recordings never reach the disk as IQ,
+   not even temporarily, and are never sent to any server.
+4. No mandatory Python / YOLO / ONNX dependency in the C++ scanner. Models run in a separate worker process.
+5. Class (what the spectrum looks like) and source (what produces it) are different things: the source is metadata.
+
+## 2. Class registry
+
+One global registry shared with URH Dataset Studio (`class_registry.json`, validated by `class_registry.py`).
+Rules: IDs are never changed or reused (also not deprecated ones); new classes are appended; no reserved IDs.
+
+Current registry (URH, `registry_version` 1.0.0):
+
+| ID | name | status |
+|---|---|---|
+| 0-11 | wefax, cw, usb, lsb, am, nfm, psk, ft8, cis12, cis36, cis112, stanag | active |
+| 12 | mixed (a confirmed, inseparable group; two separable transmissions get two boxes) | experimental |
+
+Candidates live in `class_proposals.json` **without an ID**: definition, description, counters of confirmed samples.
+A class gets the next free ID only after manual approval and at least **30 confirmed samples from at least 3
+independent sessions**, without obvious duplicates. This is the threshold for an ID, not a promise of a sufficient
+training set (hundreds to thousands per class are needed).
+
+### 2.1 Noise / Interference candidates (spectral type only)
+
+| candidate | meaning |
+|---|---|
+| `carrier` | a lone carrier confirmed as a foreign signal (not a target) |
+| `narrowband_interference` | narrow-band foreign activity |
+| `broadband_interference` | wide-band interference |
+| `comb_interference` | comb of lines (spur comb) |
+| `periodic_interference` | periodic pulses / structures |
+| `broadcast_signal` | foreign broadcasting (also the sound carrier of analogue TV) |
+| `intermodulation` | intermodulation products |
+| `unknown_interference` | confirmed interference of undetermined type; dropped as a class if it proves to have no stable features |
+
+Not classes: `noise` (a negative is an empty YOLO TXT), `weak_signal` (a reception property), `unknown_signal`
+(an identification state), `overlapping_signals` (separable transmissions get separate boxes; `mixed` only for an
+inseparable group).
+
+### 2.2 VHF protocol candidates (non-voice only)
+
+`acars`, `vdl2` (digital data). `dmr`, `dpmr`, `nxdn` only for confirmed service/data transmissions (beacons,
+control channels), never conversation content; the plain VAD does not prove a digital frame has no voice, so such
+samples need a transmission-type check before they can be confirmed. ATIS / VOLMET are **not classes**: they are
+voice and stay as `service_type` metadata (see 3).
+
+## 3. Metadata (`manifest.jsonl`, one JSON object per sample)
+
+Required fields (draft; frequencies describe the real observation window, not only the nominal frequency):
+
+```json
+{
+  "sample_id": "sha256 of the IQ file",
+  "spec_version": "1",
+  "source_system": "AirBandScan",
+  "sensor_id": "abs_main", "receiver": "main", "hardware_profile": "rtlsdr",
+  "antenna": "...", "filter": "...", "site": "site01 (coarse, no coordinates)",
+  "session_id": "...", "capture_timestamp": "2026-12-24T09:00:00Z",
+  "capture_profile": "VHF_25K",
+  "sdr_center_hz": 125000000, "sdr_sample_rate_hz": 2400000, "gain_db": 38.6, "converter_hz": 0,
+  "iq_file": "iq/<sample_id>.sigmf-data", "iq_sample_rate_hz": 25600, "iq_center_hz": 125002500,
+  "decimation": {"method": "...", "from_hz": 2400000, "to_hz": 25600},
+  "observation_window_hz": [124990000, 125015000],
+  "nominal_frequency_hz": 125000000, "observation_offset_hz": 2500,
+  "scanner": {"mode": "lists", "rule": "auto", "modulation": "am", "snr_db": 0.0, "jam_db": 0.0,
+              "overload": false, "classifier_reason": "...", "user_decision": "none"},
+  "annotation": {"state": "confirmed", "boxes": [{"global_class_id": 15, "class_name": "comb_interference"}]},
+  "signal_family": "interference", "service_type": null, "protocol": null,
+  "interference_type": "comb",
+  "source": "unknown", "source_confirmed": false, "operator_comment": ""
+}
+```
+
+* `annotation.state`: `unlabeled | suggested | confirmed | rejected`. Only `confirmed` is used for training.
+* `source` values: `usb_device, hdmi_device, switching_power_supply, fm_transmitter, other_radio_station, unknown, other`.
+  An unknown source does not prevent confirming the spectral class.
+* `service_type` examples: `ATIS`, `VOLMET`, `analog_tv_audio`; `signal_family`: `voice | data | interference | ...`.
+* One image may carry several boxes, each with its own global class. A negative is an empty TXT, not a class.
+
+## 4. Training profiles and ID mapping
+
+A model profile (`dataset_profiles.json`): `profile_id`, `name`, `description`, `selected_global_class_ids`,
+`geometry_profile`, `dataset_filter`, `annotation_policy`, `train_config`. Profiles planned: `wefax_only`,
+`signal_hf`, `signal_vhf`, `noise_interference`, `universal`, `custom`. On export, **local YOLO IDs are generated from the
+profile** (local 0 is whatever the profile lists first), and the mapping is stored with the model in `model_registry.json`.
+
+Rules: split train/val/test by session or transmission, never by random frames; a frozen golden test set; `RWM` stays
+diagnostic material outside normal train/val; doubtful samples stay in Review/Quarantine; the random window shift is a
+view augmentation, it does not change the IQ.
+
+## 5. Geometry profiles
+
+Not mixed without normalisation. Draft names: `HF_12K8` (current URH: 12.8 kHz, +-5 kHz window), `VHF_25K`,
+`VHF_12K5`, `VHF_8K33`. Each fixes: sample rate, FFT size, hop, window width and centre, colour scale, PNG resolution,
+axis orientation, YOLO coordinate rules. **The VHF parameters are not defined yet** (see audit, section 7).
+
+## 6. Capture architecture (default off)
+
+```
+SDR -> scanner raw IQ block (shared_ptr)
+        +-- existing Scanner / Channel (unchanged)
+        +-- optional Dataset Capture listener (no copy in the scan thread)
+              candidate gate: classified "not voice" with reliable evidence, else nothing is kept
+              bounded queue -> background worker (decimate to the capture profile, write SigMF)
+              -> quarantine -> human confirmation -> dataset
+```
+
+* The listener takes a reference to the already shared IQ block; decimation and file writing run in the worker.
+  A full queue or an unavailable disk means the candidate is skipped and a diagnostic is logged; the scanner never waits.
+* Decision sources: voice and doubtful never enter; "not voice" must come from reliable evidence (VAD without speech
+  plus the classifier reason, not a single VAD miss); uncertain cases keep nothing.
+* Quarantine: separate directory, **TTL 7 days, 1 GB** (oldest unconfirmed candidates are removed first); confirmed
+  samples move to the dataset and are not subject to TTL/quota. Voice-confirmed or rejected candidates are deleted at once.
+* Consequence for the first version: a recording that is only later declared "not voice" in To review can be exported
+  only if its IQ was captured while it was a candidate.
+* Planned config keys (all per receiver unless noted, off by default): `dataset_capture`, `dataset_capture_profile`,
+  `dataset_clip_s` (3-5), `dataset_quarantine_gb` (1), `dataset_quarantine_days` (7), `dataset_dir`.
+* Storage (local, no server): `dataset/{iq,metadata,manifests,exports,quarantine,config}`; export is a manual ZIP
+  (SigMF + manifest + YOLO labels produced with the URH DSP so training and inference share one pipeline).
+
+## 7. Audit notes
+
+**AirBandScan (checked in the code):**
+* The pre-roll ring (`ring_`) holds **full-rate raw IQ** (the SDR sample rate, 2.4 MS/s by default) but only
+  `preroll_ms + 100 ms` (default 300 + 100 ms). It is a pre-roll, not a capture buffer: a 3-5 s clip at 2.4 MS/s would be
+  ~100 MB of cf32, so capture must decimate on the fly in the worker from the shared blocks that active channels already
+  receive, instead of keeping raw IQ.
+* The receiver sits on one scan window for `dwell_ms` (500 ms) when idle; capture is possible while a channel is active.
+  The usable bandwidth is the SDR window (not the 16 kHz channel), which is enough for wide structures but only within
+  the current window.
+* Not yet verified: real-time decimation cost on the i3-6100 with several receivers, and the exact set of capture
+  profiles. These need a prototype measurement before the geometry parameters are fixed.
+
+**URH Dataset Studio v1 registry zip (checked):** `class_registry.json/.py` exist (IDs 0-12, `mixed` experimental);
+`profiles.py` takes class IDs from the registry; `train_and_validate_yolo.py` uses `ACTIVE_CLASS_NAMES`.
+Still missing: dataset/model profiles with a global-to-local mapping (training writes `data.yaml` from the active list
+index, which equals the global ID only while the active IDs are contiguous from 0, so it breaks as soon as a class is
+added or deprecated), `class_proposals.json`, a split by session (the training script shuffles frames randomly with a
+fixed 80/20), multi-box handling review, and the geometry profiles.
+
+## 8. Order of work
+
+1. This document (done, no behaviour change).
+2. Prototype measurement of the raw-IQ listener and decimation cost; fix capture/geometry profiles.
+3. Dataset Capture module (off by default) + quarantine + manifest.
+4. "Signal type" field and confirmation flow in To review.
+5. Manual ZIP export (YOLO labels via a profile).
+6. Python YOLO worker (separate process, suggestions only).
+7. Optional dataset service and active learning.
+
+After each stage: build, run the existing tests, compare scanner behaviour with capture off, no regression on RTL-SDR
+or the other sources.

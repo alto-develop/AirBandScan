@@ -144,7 +144,7 @@ SDR -> scanner raw IQ block (shared_ptr)
   at ~0.001 ms and blocks are dropped and counted. `GET /api/dataset` and a log line every minute report it per receiver.
   The prototype decimates every block (the worst case); real capture would run only while a candidate is active.
 * Not yet verified: the same cost on the i3-6100 with several receivers (run with `dataset_bench = 1` and read
-  `/api/dataset`), and  on the i3-6100 with several receivers, and the exact set of capture
+  `/api/dataset`), and the exact set of capture
   profiles. These need a prototype measurement before the geometry parameters are fixed.
 
 **URH Dataset Studio v1 registry zip (checked):** `class_registry.json/.py` exist (IDs 0-12, `mixed` experimental);

@@ -10,6 +10,7 @@
 #include "notify/hub.h"
 #include "notify/telegram.h"
 #include "engine/recording_store.h"
+#include "engine/dataset_store.h"
 #include "engine/scanner.h"
 #include "sat/image_store.h"
 #include "sat/sat_receiver.h"
@@ -26,6 +27,7 @@ struct App
     Config cfg;
     std::string cfgPath = "airband.conf";
     RecordingStore store;
+    DatasetStore dataset;   // declared before the receivers: outlives them
     FreqRegistry registry;
     Quarantine quarantine;
     TelegramNotifier telegram{store, registry};

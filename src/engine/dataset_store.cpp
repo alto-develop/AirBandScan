@@ -1,0 +1,353 @@
+#include "engine/dataset_store.h"
+
+#include "util/log.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace fs = std::filesystem;
+
+namespace
+{
+constexpr size_t kQueueDepth = 4;
+
+// --- SHA-256 (FIPS 180-4) ---
+struct Sha256
+{
+    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    uint64_t len = 0;
+    uint8_t buf[64];
+    size_t fill = 0;
+    static uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+    void block(const uint8_t* p)
+    {
+        static const uint32_t k[64] = {
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+            0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+            0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+            0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+            0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+            0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i) w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 | (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
+        for (int i = 16; i < 64; ++i)
+        {
+            uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; ++i)
+        {
+            uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25), ch = (e & f) ^ (~e & g);
+            uint32_t t1 = hh + S1 + ch + k[i] + w[i];
+            uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22), mj = (a & b) ^ (a & c) ^ (b & c);
+            uint32_t t2 = S0 + mj;
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+    void update(const uint8_t* p, size_t n)
+    {
+        len += n;
+        while (n)
+        {
+            size_t t = std::min(n, 64 - fill);
+            std::memcpy(buf + fill, p, t);
+            fill += t; p += t; n -= t;
+            if (fill == 64) { block(buf); fill = 0; }
+        }
+    }
+    std::string hex()
+    {
+        uint64_t bits = len * 8;
+        uint8_t pad = 0x80;
+        update(&pad, 1);
+        uint8_t z = 0;
+        while (fill != 56) update(&z, 1);
+        uint8_t l[8];
+        for (int i = 0; i < 8; ++i) l[i] = (uint8_t)(bits >> (56 - 8 * i));
+        update(l, 8);
+        char out[65];
+        for (int i = 0; i < 8; ++i) std::snprintf(out + 8 * i, 9, "%08x", h[i]);
+        return out;
+    }
+};
+
+std::string esc(const std::string& s)
+{
+    std::string o = "\"";
+    for (unsigned char c : s)
+    {
+        if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
+        else if (c < 0x20) o += ' ';
+        else o += (char)c;
+    }
+    return o + "\"";
+}
+
+std::string num(double v, int dec = 3)
+{
+    char b[64];
+    std::snprintf(b, sizeof b, "%.*f", dec, std::isfinite(v) ? v : 0.0);
+    return b;
+}
+
+std::string isoTime(int64_t ms)
+{
+    time_t t = (time_t)(ms / 1000);
+    struct tm tmv;
+    gmtime_r(&t, &tmv);
+    char b[40];
+    std::snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min,
+                  tmv.tm_sec, (int)(ms % 1000));
+    return b;
+}
+} // namespace
+
+std::string DatasetStore::sha256Hex(const void* data, size_t n)
+{
+    Sha256 s;
+    s.update((const uint8_t*)data, n);
+    return s.hex();
+}
+
+DatasetStore::DatasetStore() { th_ = std::thread([this] { run(); }); }
+
+DatasetStore::~DatasetStore()
+{
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        quit_ = true;
+    }
+    cv_.notify_all();
+    if (th_.joinable()) th_.join();
+}
+
+void DatasetStore::configure(const std::string& dir, double quotaMb, int ttlDays)
+{
+    std::lock_guard<std::mutex> lk(mtx_);
+    dir_ = dir;
+    quotaMb_ = quotaMb;
+    ttlDays_ = ttlDays;
+}
+
+std::string DatasetStore::qdir() const { return (fs::path(dir_) / "quarantine").string(); }
+
+bool DatasetStore::submit(DatasetCandidate&& c)
+{
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (dir_.empty() || q_.size() >= kQueueDepth)
+        {
+            ++dropped_;
+            return false;
+        }
+        q_.push_back(std::move(c));
+    }
+    cv_.notify_one();
+    return true;
+}
+
+void DatasetStore::run()
+{
+    auto lastSweep = std::chrono::steady_clock::now();
+    for (;;)
+    {
+        DatasetCandidate c;
+        bool have = false;
+        {
+            std::unique_lock<std::mutex> lk(mtx_);
+            cv_.wait_for(lk, std::chrono::minutes(10), [&] { return quit_ || !q_.empty(); });
+            if (quit_) return;
+            if (!q_.empty())
+            {
+                c = std::move(q_.front());
+                q_.pop_front();
+                have = true;
+            }
+        }
+        if (int d = delayMs_) std::this_thread::sleep_for(std::chrono::milliseconds(d));
+        if (have)
+        {
+            if (write(c)) ++written_;
+            else ++failed_;
+        }
+        if (have || std::chrono::steady_clock::now() - lastSweep > std::chrono::minutes(10))
+        {
+            sweep();
+            lastSweep = std::chrono::steady_clock::now();
+        }
+    }
+}
+
+bool DatasetStore::write(const DatasetCandidate& c)
+{
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        dir = dir_;
+    }
+    if (dir.empty() || c.iq.empty()) return false;
+    std::error_code ec;
+    fs::create_directories(qdir(), ec);
+    if (ec) { logWrite("[dataset] cannot create %s: %s", qdir().c_str(), ec.message().c_str()); return false; }
+
+    std::string safe = c.id;
+    for (char& ch : safe) if (!(std::isalnum((unsigned char)ch) || ch == '-' || ch == '_' || ch == '.')) ch = '_';
+    const std::string base = (fs::path(qdir()) / safe).string();
+    const size_t bytes = c.iq.size() * sizeof(std::complex<float>);
+    const std::string sha = sha256Hex(c.iq.data(), bytes);
+
+    // Same content already stored (steady interference repeats): keep one copy.
+    {
+        std::ifstream m(base + ".sigmf-meta");
+        if (m.good()) return true;
+    }
+    if (std::FILE* f = std::fopen((base + ".sigmf-data.part").c_str(), "wb"))
+    {
+        bool ok = std::fwrite(c.iq.data(), 1, bytes, f) == bytes;
+        ok = std::fclose(f) == 0 && ok;
+        if (!ok) { std::remove((base + ".sigmf-data.part").c_str()); return false; }
+    }
+    else return false;
+
+    std::ostringstream o;
+    o << "{\n \"global\": {\"core:datatype\": \"cf32_le\", \"core:sample_rate\": " << num(c.iqRateHz, 1) << ", \"core:version\": \"1.2.0\",\n"
+      << "  \"core:description\": " << esc("AirBandScan dataset candidate (not confirmed)") << ",\n"
+      << "  \"core:hw\": " << esc(c.hardwareProfile) << ",\n"
+      << "  \"abs:spec_version\": \"1\", \"abs:sample_id\": " << esc(sha) << ", \"abs:recording_id\": " << esc(c.id) << ",\n"
+      << "  \"abs:source_system\": \"AirBandScan\", \"abs:sensor_id\": " << esc(c.sensorId) << ", \"abs:receiver\": " << esc(c.receiver) << ",\n"
+      << "  \"abs:antenna\": " << esc(c.antenna) << ", \"abs:filter\": " << esc(c.filter) << ", \"abs:site\": " << esc(c.site) << ",\n"
+      << "  \"abs:capture_profile\": " << esc(c.profile) << ", \"abs:freq_hz\": " << num(c.freqHz, 0) << ", \"abs:sdr_center_hz\": " << num(c.sdrCenterHz, 0)
+      << ", \"abs:sdr_sample_rate_hz\": " << num(c.sdrRateHz, 0) << ", \"abs:gain_db\": " << num(c.gainDb, 1) << ", \"abs:converter_mhz\": " << num(c.converterMhz, 3) << ",\n"
+      << "  \"abs:modulation\": " << esc(c.modulation) << ", \"abs:scan_mode\": " << esc(c.scanMode) << ", \"abs:peak_db\": " << num(c.peakDb, 1)
+      << ", \"abs:snr_db\": " << num(c.snrDb, 1) << ", \"abs:jam_db\": " << num(c.jamDb, 1) << ", \"abs:dig_class\": " << esc(c.digClass) << ",\n"
+      << "  \"abs:classifier_reason\": " << esc(c.classifierReason) << ", \"abs:declared_nonvoice_range\": " << (c.declaredNonvoice ? "true" : "false") << ",\n"
+      << "  \"abs:annotation_state\": \"unlabeled\", \"abs:source\": \"unknown\", \"abs:source_confirmed\": false},\n"
+      << " \"captures\": [{\"core:sample_start\": 0, \"core:frequency\": " << num(c.freqHz, 0) << ", \"core:datetime\": " << esc(isoTime(c.startMs)) << "}],\n"
+      << " \"annotations\": []\n}\n";
+    std::ofstream mf(base + ".sigmf-meta.part", std::ios::binary);
+    mf << o.str();
+    mf.close();
+    if (!mf)
+    {
+        std::remove((base + ".sigmf-data.part").c_str());
+        std::remove((base + ".sigmf-meta.part").c_str());
+        return false;
+    }
+    fs::rename(base + ".sigmf-data.part", base + ".sigmf-data", ec);
+    fs::rename(base + ".sigmf-meta.part", base + ".sigmf-meta", ec);   // the meta file appears last: it marks a complete sample
+    return !ec;
+}
+
+int DatasetStore::purge(const std::string& id)
+{
+    std::string safe = id;
+    for (char& ch : safe) if (!(std::isalnum((unsigned char)ch) || ch == '-' || ch == '_' || ch == '.')) ch = '_';
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        dir = dir_;
+        for (auto it = q_.begin(); it != q_.end();)   // not yet written
+            if (it->id == id) { it = q_.erase(it); ++purged_; }
+            else ++it;
+    }
+    if (dir.empty()) return 0;
+    int n = 0;
+    std::error_code ec;
+    for (const char* ext : {".sigmf-data", ".sigmf-meta"})
+        if (fs::remove(fs::path(qdir()) / (safe + ext), ec)) ++n;
+    if (n) ++purged_;
+    return n;
+}
+
+int DatasetStore::purgeByFreq(double freqHz, double matchHz)
+{
+    int n = 0;
+    std::error_code ec;
+    std::vector<std::string> ids;
+    if (!fs::exists(qdir(), ec)) return 0;
+    for (auto& e : fs::directory_iterator(qdir(), ec))
+    {
+        if (e.path().extension() != ".sigmf-meta") continue;
+        std::ifstream f(e.path());
+        std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        size_t p = s.find("\"abs:freq_hz\": ");
+        if (p == std::string::npos) continue;
+        double hz = std::atof(s.c_str() + p + 15);
+        if (std::fabs(hz - freqHz) <= matchHz) ids.push_back(e.path().stem().string());
+    }
+    for (auto& id : ids) n += purge(id) > 0 ? 1 : 0;
+    return n;
+}
+
+void DatasetStore::sweep()
+{
+    std::string dir;
+    double quota;
+    int ttl;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        dir = dir_;
+        quota = quotaMb_;
+        ttl = ttlDays_;
+    }
+    if (dir.empty()) return;
+    std::error_code ec;
+    struct F { fs::path p; fs::file_time_type t; uintmax_t sz; };
+    std::vector<F> files;
+    if (!fs::exists(qdir(), ec)) return;
+    const auto now = fs::file_time_type::clock::now();
+    for (auto& e : fs::directory_iterator(qdir(), ec))
+    {
+        if (!e.is_regular_file(ec)) continue;
+        if (e.path().extension() == ".part" && now - e.last_write_time(ec) > std::chrono::hours(1)) { fs::remove(e.path(), ec); continue; }
+        files.push_back({e.path(), e.last_write_time(ec), e.file_size(ec)});
+    }
+    // TTL: the clip and its meta file share a stem and age
+    for (auto it = files.begin(); it != files.end();)
+        if (now - it->t > std::chrono::hours(24 * ttl)) { if (fs::remove(it->p, ec)) ++expired_; it = files.erase(it); }
+        else ++it;
+    uintmax_t total = 0;
+    for (auto& f : files) total += f.sz;
+    const uintmax_t cap = (uintmax_t)(quota * 1024.0 * 1024.0);
+    if (total > cap)
+    {
+        std::sort(files.begin(), files.end(), [](const F& a, const F& b) { return a.t < b.t; });   // oldest first
+        for (auto& f : files)
+        {
+            if (total <= cap) break;
+            if (fs::remove(f.p, ec)) { total -= std::min(total, f.sz); ++expired_; }
+        }
+    }
+}
+
+DatasetStore::Stats DatasetStore::stats()
+{
+    Stats s;
+    s.written = written_; s.dropped = dropped_; s.purged = purged_; s.expired = expired_; s.failed = failed_;
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        dir = dir_;
+    }
+    s.dir = dir;
+    if (!dir.empty())
+    {
+        std::error_code ec;
+        if (fs::exists(qdir(), ec))
+            for (auto& e : fs::directory_iterator(qdir(), ec))
+                if (e.is_regular_file(ec) && e.path().extension() == ".sigmf-meta") ++s.files;
+        if (fs::exists(qdir(), ec))
+            for (auto& e : fs::directory_iterator(qdir(), ec))
+                if (e.is_regular_file(ec)) s.bytes += e.file_size(ec);
+    }
+    return s;
+}

@@ -104,6 +104,14 @@ struct Config
     int    quarantineVoiceGuardH = 6;    // global: a frequency with voice/doubtful/Keep recordings in the last N hours is never paused (0 = off)
     bool   ignoreWideband = false;       // global, opt-in: weak steady "ghosts" that open neighbouring channels together silence their neighbourhood
     double widebandRadiusKhz = 25;       // width of the silenced neighbourhood (each side)
+    // Dataset capture (docs/DATASET_SPEC.md): off by default. Per receiver:
+    bool   datasetCapture = false;       // keep a decimated IQ clip of reliable non-voice transmissions in the quarantine
+    double datasetClipS = 4;             // clip length (seconds)
+    std::vector<FreqRange> datasetNonvoice;   // operator-declared non-voice ranges: capture also when the classifier is unsure
+    // Global:
+    std::string datasetDir = "dataset";
+    double datasetQuarantineMb = 1024;
+    int    datasetQuarantineDays = 7;
     bool   datasetBench = false;         // per receiver, prototype: a side listener decimates the raw IQ to measure its cost (writes nothing)
     bool   ignoreSkirt = false;          // global, opt-in (needs ignore_wideband): neighbouring paused zones merge into one wide "skirt" (spur comb of a strong carrier, TV sound)
     double skirtMergeKhz = 100;          // zones whose edges are at most this far apart are merged

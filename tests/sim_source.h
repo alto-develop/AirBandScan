@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-struct SimSignal { double freqHz, startSec, durSec, amp; int ssb = 0; /* 1 = USB speech-like, freqHz is the dial */ };
+struct SimSignal { double freqHz, startSec, durSec, amp; int ssb = 0; /* 1 = USB speech-like, freqHz is the dial; 2 = plain unmodulated carrier */ };
 
 class SimSource : public SdrSource
 {
@@ -52,7 +52,7 @@ public:
                     for (auto& s : signals)
                     {
                         if (t < s.startSec || t > s.startSec + s.durSec || std::fabs(s.freqHz - c) > fs_ * 0.45) continue;
-                        if (s.ssb)
+                        if (s.ssb == 1)
                         {
                             // USB: voiced harmonics above the dial, 3.5 Hz syllables, no carrier.
                             double& ph = ssbPhase_[&s - signals.data()];
@@ -72,7 +72,7 @@ public:
                             im += s.amp * (0.3 + 0.7 * env) * (sr * ci + si * cr);
                             continue;
                         }
-                        double m = 1.0 + 0.6 * std::sin(2 * M_PI * 400 * t) * (std::sin(2 * M_PI * 3 * t) > 0 ? 1 : 0);
+                        double m = s.ssb == 2 ? 1.0 : 1.0 + 0.6 * std::sin(2 * M_PI * 400 * t) * (std::sin(2 * M_PI * 3 * t) > 0 ? 1 : 0);
                         double ph = 2 * M_PI * (s.freqHz - c) * t;
                         re += s.amp * m * std::cos(ph);
                         im += s.amp * m * std::sin(ph);

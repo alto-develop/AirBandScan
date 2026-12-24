@@ -90,6 +90,7 @@ const char* deviceTypes()
 
 void App::setStoreRoots(const Config& c)
 {
+    dataset.configure((fs::path(c.datasetDir).is_absolute() ? fs::path(c.datasetDir) : fs::path(c.datasetDir)).string(), c.datasetQuarantineMb, c.datasetQuarantineDays);
     std::string imgRoot = (fs::path(c.recordingsDir) / "images").string();
     if (images.root() != imgRoot)
     {
@@ -243,6 +244,7 @@ void App::refreshReceivers(const Config& c)
             keep->sc = std::make_unique<Scanner>(a.store, a.registry);
             keep->sc->setLiveSink(&a.icecast);
             keep->sc->setQuarantine(&a.quarantine);
+            keep->sc->setDataset(&a.dataset);
         }
         next.push_back(std::move(keep));
     }
@@ -936,7 +938,7 @@ HttpResponse App::route(const HttpRequest& req)
         if (!registry.setRule(hz, rule, req.q("label", ""), err))
             return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", 400);
         int changed = 0;
-        if (rule == "voice") changed = store.markVoiceByFreq(hz, kFreqMatchHz);
+        if (rule == "voice") { changed = store.markVoiceByFreq(hz, kFreqMatchHz); dataset.purgeByFreq(hz, kFreqMatchHz); }
         else if (rule == "ignore" && req.q("purge", "0") == "1") changed = store.removeByFreq(hz, kFreqMatchHz, 0);
         return HttpResponse::json("{\"ok\":1,\"changed\":" + std::to_string(changed) + "}");
     }
@@ -1115,7 +1117,12 @@ HttpResponse App::route(const HttpRequest& req)
     if (p == "/api/dataset")
     {
         std::ostringstream o;
-        o << "{\"prototype\":true,\"receivers\":[";
+        {
+            const DatasetStore::Stats ds = dataset.stats();
+            o << "{\"quarantine\":{\"dir\":" << jsonEscape(ds.dir) << ",\"samples\":" << ds.files << ",\"bytes\":" << ds.bytes
+              << ",\"written\":" << ds.written << ",\"dropped\":" << ds.dropped << ",\"purged\":" << ds.purged
+              << ",\"expired\":" << ds.expired << ",\"failed\":" << ds.failed << "},\"receivers\":[";
+        }
         bool first = true;
         std::lock_guard<std::mutex> lk(rxMtx);
         for (auto& r : rxs)
@@ -1460,9 +1467,13 @@ HttpResponse App::route(const HttpRequest& req)
         if (sl == std::string::npos) return HttpResponse::text(404, "not found");
         std::string id = rest.substr(0, sl), act = rest.substr(sl + 1);
         bool ok = false;
-        if (act == "delete") ok = store.remove(id);
+        if (act == "delete") { ok = store.remove(id); dataset.purge(id); }
         else if (act == "keep") ok = store.setKeep(id, req.q("v", "1") == "1");
-        else if (act == "voice") ok = store.setVoice(id, req.q("v", "1") == "1");
+        else if (act == "voice")
+        {
+            ok = store.setVoice(id, req.q("v", "1") == "1");
+            if (ok && req.q("v", "1") == "1") dataset.purge(id);   // speech: its IQ clip must not stay on the disk
+        }
         else return HttpResponse::text(404, "not found");
         return HttpResponse::json(std::string("{\"ok\":") + (ok ? "1" : "0") + "}", ok ? 200 : 404);
     }
@@ -1478,7 +1489,7 @@ HttpResponse App::route(const HttpRequest& req)
         int64_t before = std::atoll(req.q("before", "0").c_str());
         int n = 0;
         for (auto& r : items)
-            if (!r.keep && (before == 0 || r.startMs < before)) n += store.remove(r.id) ? 1 : 0;
+            if (!r.keep && (before == 0 || r.startMs < before)) { n += store.remove(r.id) ? 1 : 0; dataset.purge(r.id); }
         return HttpResponse::json("{\"ok\":1,\"deleted\":" + std::to_string(n) + "}");
     }
 

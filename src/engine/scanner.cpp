@@ -819,7 +819,7 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         int64_t startMs = nowMs() - (int64_t)((ringHeadSample_ - blk->firstSample) * 1000.0 / fs_);
 
         auto ch = std::make_shared<Channel>(nextId_++, cfg_, store_, fs_, centerHz_, f,
-                                            blk->firstSample, startMs, &reg_, live_);
+                                            blk->firstSample, startMs, &reg_, live_, dataset_);
         {
             SpectralShape sh = measureShape(rel, p, iLo_, iHi_, binHz_);
             ch->setShape(sh.bw6Hz, sh.bw15Hz);

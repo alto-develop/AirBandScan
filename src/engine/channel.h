@@ -30,13 +30,15 @@ using IqBlockPtr = std::shared_ptr<const IqBlock>;
 
 class FreqRegistry;
 class LiveAudioSink;
+class DatasetStore;
+class Channelizer;
 
 class Channel
 {
 public:
     Channel(int id, const Config& cfg, RecordingStore& store, double fs,
             double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
-            const FreqRegistry* reg = nullptr, LiveAudioSink* live = nullptr);
+            const FreqRegistry* reg = nullptr, LiveAudioSink* live = nullptr, DatasetStore* dataset = nullptr);
     ~Channel();
 
     void push(IqBlockPtr b);
@@ -67,6 +69,11 @@ private:
     LiveAudioSink* live_ = nullptr;
     float liveRef_ = 0.f, liveGate_ = 0.f; // running carrier reference and squelch state of the live tap
     std::string label_;
+    // Dataset capture: a wide decimated IQ clip, kept in RAM and written only if the transmission passes the privacy gate
+    DatasetStore* dataset_ = nullptr;
+    std::unique_ptr<Channelizer> cap_;
+    std::vector<std::complex<float>> capIq_;
+    size_t capMax_ = 0;
     void worker();
     void process(const IqBlock& b);
     void spectrogramFeed(const std::vector<std::complex<float>>& iq);

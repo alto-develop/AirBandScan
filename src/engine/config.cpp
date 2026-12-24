@@ -198,6 +198,12 @@ std::map<std::string, std::string> Config::toMap() const
     m["ignore_wideband"] = ignoreWideband ? "1" : "0";
     m["wideband_radius_khz"] = num(widebandRadiusKhz, 0);
     m["wideband_max_peak_db"] = num(widebandMaxPeakDb, 1);
+    m["dataset_capture"] = datasetCapture ? "1" : "0";
+    m["dataset_clip_s"] = num(datasetClipS, 1);
+    m["dataset_nonvoice_ranges"] = formatRanges(datasetNonvoice);
+    m["dataset_dir"] = datasetDir;
+    m["dataset_quarantine_mb"] = num(datasetQuarantineMb, 0);
+    m["dataset_quarantine_days"] = std::to_string(datasetQuarantineDays);
     m["dataset_bench"] = datasetBench ? "1" : "0";
     m["ignore_skirt"] = ignoreSkirt ? "1" : "0";
     m["skirt_merge_khz"] = num(skirtMergeKhz, 0);
@@ -432,6 +438,12 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
             (key == "antenna" ? c.antenna : key == "filter" ? c.filter : c.site) = v;
         }
         else if (key == "wideband_radius_khz") { if (!needNum(5, 100)) return false; c.widebandRadiusKhz = d; }
+        else if (key == "dataset_capture") c.datasetCapture = toBool(v);
+        else if (key == "dataset_clip_s") { if (!needNum(1, 10)) return false; c.datasetClipS = d; }
+        else if (key == "dataset_nonvoice_ranges") { if (!parseRanges(v, c.datasetNonvoice, err)) return false; }
+        else if (key == "dataset_dir") { if (v.empty() || v.size() > 200) { err = "dataset_dir: empty or too long"; return false; } c.datasetDir = v; }
+        else if (key == "dataset_quarantine_mb") { if (!needNum(50, 1000000)) return false; c.datasetQuarantineMb = d; }
+        else if (key == "dataset_quarantine_days") { if (!needNum(1, 365)) return false; c.datasetQuarantineDays = (int)d; }
         else if (key == "dataset_bench") c.datasetBench = toBool(v);
         else if (key == "ignore_skirt") c.ignoreSkirt = toBool(v);
         else if (key == "skirt_merge_khz") { if (!needNum(25, 300)) return false; c.skirtMergeKhz = d; }
@@ -482,7 +494,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "dataset_dir", "dataset_quarantine_mb", "dataset_quarantine_days", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

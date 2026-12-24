@@ -1,4 +1,5 @@
 #include "engine/channel.h"
+#include "engine/dataset_store.h"
 #include "dsp/modulation.h"
 #include "engine/freq_registry.h"
 #include "engine/live_sink.h"
@@ -69,8 +70,8 @@ struct Channel::Dsp
 
 Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
                  double centerHz, double freqHz, uint64_t firstSample, int64_t startMs,
-                 const FreqRegistry* reg, LiveAudioSink* live)
-    : reg_(reg), live_(live), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
+                 const FreqRegistry* reg, LiveAudioSink* live, DatasetStore* dataset)
+    : reg_(reg), live_(live), dataset_(dataset), id_(id), cfg_(cfg), store_(store), fs_(fs), centerHz_(centerHz), freqHz_(freqHz),
       firstSample_(firstSample), startMs_(startMs), lastActive_(firstSample)
 {
     // A list entry can set modulation, bandwidth and a label for its channel;
@@ -95,6 +96,13 @@ Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
     }
     dsp_ = std::make_unique<Dsp>(fs, freqHz - centerHz + shift, bw, mod);
     nextSample_ = firstSample;
+    if (dataset_ && cfg.datasetCapture)
+    {
+        // VHF_25K draft profile: 25 kHz window around the channel, ~32 kHz complex samples
+        cap_ = std::make_unique<Channelizer>(fs, freqHz - centerHz, 25000.0, 32000.0);
+        capMax_ = (size_t)(cfg.datasetClipS * cap_->outputRate());
+        capIq_.reserve(capMax_);
+    }
     thread_ = std::thread([this] { worker(); });
 }
 
@@ -181,6 +189,13 @@ void Channel::process(const IqBlock& b)
     Dsp& d = *dsp_;
     d.iq.clear();
     d.chan.process(b.iq.data() + 2 * skip, b.count() - skip, d.iq);
+    if (cap_ && capIq_.size() < capMax_)
+    {
+        // worker thread only; stops after the clip length, so the cost is bounded
+        std::vector<cf> w;
+        cap_->process(b.iq.data() + 2 * skip, b.count() - skip, w);
+        capIq_.insert(capIq_.end(), w.begin(), w.begin() + (long)std::min(w.size(), capMax_ - capIq_.size()));
+    }
     size_t a0 = d.audio.size();
     if (d.isFm)
         d.fm.process(d.iq, d.audio, d.carrier);
@@ -292,8 +307,39 @@ void Channel::finish()
         ruleVoice = true;
     }
     const bool doubtful = !v.voice && v.score >= cfg_.doubtfulThreshold;
+    // Dataset capture privacy gate: IQ of speech must never reach the disk. Only a RELIABLE "not voice" qualifies
+    // (confident non-voice, no speech found by the VAD, no voice rule on the frequency); an unsure classifier
+    // qualifies only inside a range the operator declared non-voice in advance.
+    bool capWanted = false, capDeclared = false;
+    if (cap_ && !capIq_.empty() && !v.voice && !forced)
+    {
+        const bool reliable = !doubtful && noSpeechAtAll(vad, v.voicedFrac);
+        for (auto& rg : cfg_.datasetNonvoice)
+            if (rg.contains(freqHz_)) capDeclared = true;
+        capWanted = reliable || capDeclared;
+    }
+    auto submitCapture = [&](const std::string& cid) {
+        if (!capWanted) return;
+        DatasetCandidate c;
+        c.id = cid;
+        c.receiver = cfg_.receiverName;
+        c.sensorId = cfg_.sensorId.empty() ? "abs_" + cfg_.receiverName : cfg_.sensorId;
+        c.hardwareProfile = cfg_.hardwareProfile.empty() ? cfg_.device : cfg_.hardwareProfile;
+        c.antenna = cfg_.antenna; c.filter = cfg_.filter; c.site = cfg_.site;
+        c.modulation = cfg_.modulation; c.scanMode = cfg_.scanMode; c.profile = "VHF_25K";
+        c.rule = fe.rule;
+        c.startMs = startMs_; c.freqHz = freqHz_; c.sdrCenterHz = centerHz_; c.sdrRateHz = fs_;
+        c.gainDb = cfg_.gainDb; c.converterMhz = cfg_.converterHz / 1e6;
+        c.peakDb = peakDb_; c.snrDb = vad.valid ? vad.snrDb : 0.0; c.jamDb = jam_.load();
+        c.classifierReason = v.reason;
+        c.declaredNonvoice = capDeclared && !(!doubtful && noSpeechAtAll(vad, v.voicedFrac));
+        c.iqRateHz = cap_->outputRate();
+        c.iq = capIq_;
+        dataset_->submit(std::move(c));
+    };
     if (!v.voice && !doubtful && !cfg_.keepOther)
     {
+        submitCapture("cap-" + std::to_string(startMs_) + "-" + std::to_string((long long)std::llround(freqHz_ / 1000.0)));
         logWrite("[chan %d] %.4f MHz: not voice (%s), not kept", id_, freqHz_ / 1e6, v.reason.c_str());
         return;
     }
@@ -352,6 +398,7 @@ void Channel::finish()
     r.reason = v.reason;
     if (split_) r.reason += "; split at max length";
     r.id = store_.makeId(r.startMs, freqHz_);
+    submitCapture(r.id);
 
     std::string wavPath = store_.path(r.id, ".wav");
     std::error_code ec;

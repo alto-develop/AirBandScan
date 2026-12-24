@@ -35,6 +35,7 @@
 
 class FreqRegistry;
 class LiveAudioSink;
+class DatasetStore;
 class Quarantine;
 
 // Lists mode: the centre of a window carries the DC spike and the image of the converter, so it should not sit on a wanted
@@ -113,6 +114,7 @@ public:
 
     Scanner(RecordingStore& store, FreqRegistry& reg) : store_(store), reg_(reg) {}
     void setLiveSink(LiveAudioSink* s) { live_ = s; }
+    void setDataset(DatasetStore* d) { dataset_ = d; }
     void setQuarantine(Quarantine* q) { quar_ = q; }
     ~Scanner() { stop(); }
 
@@ -180,6 +182,7 @@ private:
     uint64_t lastOv_ = 0;
     int guardMaxLevel_ = 0, guardLnaSteps_ = 0, guardBaseIfgr_ = 0, guardBaseLna_ = 0;
     bool guardOn_ = false;
+    DatasetStore* dataset_ = nullptr;
     Config cfg_;
     std::unique_ptr<IqTap> tap_;   // dataset_bench prototype; null when off
     int64_t tapLogMs_ = 0;

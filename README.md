@@ -747,6 +747,16 @@ The SSTV and LRPT decoders are written for AirBandScan. The Meteor link paramete
 PNG output uses [stb_image_write](https://github.com/nothings/stb) (public domain).
 Docker support was contributed by [Ameer Dawood](https://github.com/ameer1234567890).
 
+## Dataset capture (off by default)
+
+Per receiver `dataset_capture = 1` saves short IQ clips (`dataset_clip_s`, 1-10 s, default 4, decimated to 32 kHz) of
+**reliable non-voice** transmissions into `<dataset_dir>/quarantine/` as SigMF (`.sigmf-data` cf32_le + `.sigmf-meta`).
+Voice and doubtful recordings are never written to disk. The only exception is the operator-declared
+`dataset_nonvoice_ranges` (frequencies you state are never voice). Clips are purged when the recording is deleted or
+marked as voice, and expire after `dataset_quarantine_days` (7) or when `dataset_quarantine_mb` (1024) is exceeded.
+Writing is done by a background thread with a bounded queue: a slow disk drops clips, it never delays the scanner.
+Statistics: `GET /api/dataset`. Details: `docs/DATASET_SPEC.md`.
+
 ## License
 
 [GPLv3](LICENSE), the same as the projects it is based on.

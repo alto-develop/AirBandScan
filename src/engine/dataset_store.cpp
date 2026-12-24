@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <set>
 
 namespace fs = std::filesystem;
 
@@ -268,6 +269,42 @@ int DatasetStore::purge(const std::string& id)
     return n;
 }
 
+bool DatasetStore::annotate(const std::string& id, const std::string& type, const std::string& source, const std::string& note, const std::string& state)
+{
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        dir = dir_;
+    }
+    if (dir.empty()) return false;
+    std::string safe = id;
+    for (char& ch : safe) if (!(std::isalnum((unsigned char)ch) || ch == '-' || ch == '_' || ch == '.')) ch = '_';
+    const fs::path p = fs::path(qdir()) / (safe + ".sigmf-meta");
+    std::ifstream in(p, std::ios::binary);
+    if (!in) return false;
+    std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const std::string key = "  \"abs:annotation_state\"";
+    const size_t a = s.find(key);
+    const size_t b = a == std::string::npos ? a : s.find("},\n", a);
+    if (a == std::string::npos || b == std::string::npos) return false;
+    const bool cleared = type.empty();
+    std::ostringstream o;
+    o << "  \"abs:annotation_state\": " << esc(cleared ? "unlabeled" : state) << ", \"abs:signal_type\": " << esc(type)
+      << ", \"abs:source\": " << esc(cleared || source.empty() ? "unknown" : source) << ", \"abs:source_confirmed\": "
+      << (!cleared && !source.empty() && source != "unknown" ? "true" : "false") << ", \"abs:operator_comment\": " << esc(note);
+    s.replace(a, b - a, o.str());
+    const fs::path tmp = p.string() + ".part";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out << s;
+        if (!out) { std::error_code ec; fs::remove(tmp, ec); return false; }
+    }
+    std::error_code ec;
+    fs::rename(tmp, p, ec);
+    return !ec;
+}
+
 int DatasetStore::purgeByFreq(double freqHz, double matchHz)
 {
     int n = 0;
@@ -310,6 +347,24 @@ void DatasetStore::sweep()
         if (!e.is_regular_file(ec)) continue;
         if (e.path().extension() == ".part" && now - e.last_write_time(ec) > std::chrono::hours(1)) { fs::remove(e.path(), ec); continue; }
         files.push_back({e.path(), e.last_write_time(ec), e.file_size(ec)});
+    }
+    // Confirmed/rejected samples were judged by a person: TTL and quota leave them alone.
+    {
+        std::set<std::string> keep;
+        for (auto& f : files)
+            if (f.p.extension() == ".sigmf-meta")
+            {
+                std::ifstream m(f.p);
+                std::string s((std::istreambuf_iterator<char>(m)), std::istreambuf_iterator<char>());
+                if (s.find("\"abs:annotation_state\": \"unlabeled\"") == std::string::npos) keep.insert(f.p.stem().string());
+            }
+        for (auto it = files.begin(); it != files.end();)
+        {
+            std::string st = it->p.filename().string();
+            const size_t dot = st.find(".sigmf");
+            if (dot != std::string::npos) st = st.substr(0, dot);
+            if (keep.count(st)) it = files.erase(it); else ++it;
+        }
     }
     // TTL: the clip and its meta file share a stem and age
     for (auto it = files.begin(); it != files.end();)

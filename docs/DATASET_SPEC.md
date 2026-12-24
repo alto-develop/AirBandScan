@@ -164,12 +164,24 @@ index, which equals the global ID only while the active IDs are contiguous from 
 added or deprecated), `class_proposals.json`, a split by session (the training script shuffles frames randomly with a
 fixed 80/20), multi-box handling review, and the geometry profiles.
 
+## 7a. Signal type and confirmation (stage 4, implemented)
+
+In **Not decoded** and **To review** every card has a *Signal type* list (`GET /api/signal_types`: signal families,
+interference kinds, `plain_noise` as a negative sample, `unknown_signal`), an optional *source* and a **Confirm** button
+(`POST /api/rec/<id>/type?t=<type>&st=confirmed|rejected&src=<source>&note=<text>`, `t=` clears).
+
+* Stored in the recording `.meta` (`sig_type`, `sig_state`, `sig_source`, `sig_note`) and, if an IQ clip exists, in its
+  SigMF meta (`abs:annotation_state`, `abs:signal_type`, `abs:source`, `abs:source_confirmed`, `abs:operator_comment`).
+* Never changes voice, ignore, keep or frequency rules, and a type is refused for voice recordings (privacy).
+* A confirmed or rejected clip is no longer subject to the quarantine TTL/quota; only a person can remove it.
+* Type names are stable ids; global YOLO class IDs stay in the URH class registry and are mapped at export (stage 5).
+
 ## 8. Order of work
 
 1. This document (done, no behaviour change).
 2. Prototype measurement of the raw-IQ listener and decimation cost; fix capture/geometry profiles.
 3. Dataset Capture module (off by default) + quarantine + manifest.
-4. "Signal type" field and confirmation flow in To review.
+4. "Signal type" field and confirmation flow in To review (done).
 5. Manual ZIP export (YOLO labels via a profile).
 6. Python YOLO worker (separate process, suggestions only).
 7. Optional dataset service and active learning.

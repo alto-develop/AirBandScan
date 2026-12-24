@@ -48,6 +48,7 @@ struct RecordingInfo
     std::string label;        // name of the frequency from the lists at record time
     bool    doubtful = false; // not voice, but close: waits in the review queue
     bool    ruleVoice = false;// voice only because the frequency rule says so
+    std::string sigType, sigSource, sigNote, sigState;   // human annotation for the dataset flow (signal_types.h); sigState: "" | confirmed | rejected
     uint64_t bytes = 0;       // size of all files (not stored in .meta)
 };
 
@@ -101,6 +102,8 @@ public:
     bool remove(const std::string& id);
     bool setVoice(const std::string& id, bool voice);
     bool setKeep(const std::string& id, bool keep);
+    // Human annotation (type empty = clear). Does not touch voice/keep/rules. Refused for voice recordings.
+    bool setSignal(const std::string& id, const std::string& type, const std::string& source, const std::string& note, const std::string& state, std::string& err);
     // Ensure the MP3 exists (encode from the WAV if needed).
     bool ensureMp3(const std::string& id, int kbps, std::string& err);
 

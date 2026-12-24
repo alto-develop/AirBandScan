@@ -1,4 +1,5 @@
 #include "engine/recording_store.h"
+#include "engine/signal_types.h"
 
 #include "audio/audio_files.h"
 #include "util/log.h"
@@ -113,6 +114,11 @@ bool RecordingStore::writeMeta(const RecordingInfo& r)
     if (r.vadFrac >= 0)
         f << "vad_frac=" << r.vadFrac << "\nvad_lead_ms=" << r.vadLeadMs << "\nvad_tail_ms=" << r.vadTailMs
           << "\nvad_pause_ms=" << r.vadPauseMs << (r.snrDb >= 0 ? "\nsnr_db=" + std::to_string(r.snrDb) : std::string()) << "\nvad_engine=" << r.vadEngine << "\n";
+    if (!r.sigType.empty())
+    {
+        auto one = [](std::string s) { for (auto& ch : s) if (ch == '\n' || ch == '\r') ch = ' '; return s; };
+        f << "sig_type=" << one(r.sigType) << "\nsig_state=" << one(r.sigState) << "\nsig_source=" << one(r.sigSource) << "\nsig_note=" << one(r.sigNote) << "\n";
+    }
     { std::string l = r.label; for (auto& ch : l) if (ch == '\n' || ch == '\r') ch = ' '; f << "label=" << l << "\n"; }
     return (bool)f;
 }
@@ -171,6 +177,7 @@ void RecordingStore::load()
         r.digClass = kv["dig_class"];
         r.jamDb = kv.count("jam_db") ? std::atof(kv["jam_db"].c_str()) : -1;
         r.keep = kv["keep"] == "1";
+        r.sigType = kv["sig_type"]; r.sigState = kv["sig_state"]; r.sigSource = kv["sig_source"]; r.sigNote = kv["sig_note"];
         r.doubtful = kv["doubtful"] == "1" && !r.voice;
         r.ruleVoice = kv["rule_voice"] == "1";
         fs::path base = it->path().parent_path() / r.id;
@@ -399,6 +406,28 @@ uint64_t RecordingStore::totalBytes() const
     uint64_t total = 0;
     for (auto& r : items_) total += r.bytes;
     return total;
+}
+
+bool RecordingStore::setSignal(const std::string& id, const std::string& type, const std::string& source, const std::string& note, const std::string& state, std::string& err)
+{
+    if (!type.empty() && !sigtypes::validType(type)) { err = "unknown signal type"; return false; }
+    if (!source.empty() && !sigtypes::validSource(source)) { err = "unknown source"; return false; }
+    if (!type.empty() && state != "confirmed" && state != "rejected") { err = "state must be confirmed or rejected"; return false; }
+    std::lock_guard<std::mutex> lk(mtx_);
+    for (auto& r : items_)
+        if (r.id == id)
+        {
+            if (!type.empty() && (r.voice || r.ruleVoice)) { err = "voice recordings are never labelled for the dataset"; return false; }
+            r.sigType = type;
+            r.sigState = type.empty() ? "" : state;
+            r.sigSource = type.empty() ? "" : (source.empty() ? "unknown" : source);
+            r.sigNote = type.empty() ? "" : note.substr(0, 300);
+            writeMeta(r);
+            ++version_;
+            return true;
+        }
+    err = "not found";
+    return false;
 }
 
 bool RecordingStore::setKeep(const std::string& id, bool keep)

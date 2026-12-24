@@ -95,6 +95,24 @@ int main()
         CHECK(meta.find("token") == std::string::npos && meta.find("password") == std::string::npos);
         CHECK(d.stats().files == 1);
 
+        // human annotation: confirmed clips are protected from TTL/quota, the meta carries type and source
+        CHECK(!d.annotate("nope", "wefax", "", "", "confirmed"));
+        CHECK(d.annotate("20261224-090000_125.483MHz", "tv_audio_carrier", "other_radio_station", "TV \"audio\"", "confirmed"));
+        {
+            const std::string m = slurp(fs::path(root) / "quarantine" / "20261224-090000_125.483MHz.sigmf-meta");
+            CHECK(m.find("\"abs:annotation_state\": \"confirmed\"") != std::string::npos);
+            CHECK(m.find("\"abs:signal_type\": \"tv_audio_carrier\"") != std::string::npos);
+            CHECK(m.find("\"abs:source_confirmed\": true") != std::string::npos);
+            CHECK(m.find("TV \\\"audio\\\"") != std::string::npos);                // escaped note
+            CHECK(m.find("\"annotations\"") != std::string::npos && m.find("\"abs:sample_id\"") != std::string::npos);
+            for (const char* ext : {".sigmf-data", ".sigmf-meta"})
+                fs::last_write_time(fs::path(root) / "quarantine" / (std::string("20261224-090000_125.483MHz") + ext), fs::file_time_type::clock::now() - std::chrono::hours(24 * 30));
+            d.sweep();
+            CHECK(fs::exists(fs::path(root) / "quarantine" / "20261224-090000_125.483MHz.sigmf-meta"));   // 30 days old but confirmed
+            CHECK(d.annotate("20261224-090000_125.483MHz", "", "", "", ""));                              // clear -> unlabeled again
+            CHECK(slurp(fs::path(root) / "quarantine" / "20261224-090000_125.483MHz.sigmf-meta").find("\"abs:annotation_state\": \"unlabeled\"") != std::string::npos);
+        }
+
         // purge by id (e.g. "It's voice") and by frequency (rule voice)
         CHECK(d.purge("20261224-090000_125.483MHz") == 2);
         CHECK(d.stats().files == 0);

@@ -47,6 +47,8 @@ public:
     bool submit(DatasetCandidate&& c);            // never waits; false when dropped
     int purge(const std::string& id);             // removes the clip of a recording (voice / delete); files removed
     int purgeByFreq(double freqHz, double matchHz); // removes clips near a frequency (rule voice)
+    // A person confirmed/rejected the type of the clip: rewrites the annotation fields in its meta. False if no clip.
+    bool annotate(const std::string& id, const std::string& type, const std::string& source, const std::string& note, const std::string& state);
     void sweep();                                 // TTL + quota now (also runs periodically)
     Stats stats();
 

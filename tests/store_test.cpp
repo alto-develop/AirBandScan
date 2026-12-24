@@ -85,6 +85,31 @@ int main()
     CHECK(reloaded.cleanup(2, 0) == 1);              // age limit
     CHECK(!has(reloaded, a) && has(reloaded, d));
 
+    // ---- human signal annotation (dataset flow) ----
+    {
+        std::string err;
+        RecordingStore t;
+        t.setRoot(dir.string());
+        const std::string n1 = add(t, 1);
+        CHECK(!t.setSignal(n1, "no_such_type", "", "", "confirmed", err));
+        CHECK(!t.setSignal(n1, "wefax", "bogus_source", "", "confirmed", err));
+        CHECK(!t.setSignal(n1, "wefax", "", "", "maybe", err));
+        CHECK(!t.setSignal("missing", "wefax", "", "", "confirmed", err) && err == "not found");
+        CHECK(t.setSignal(n1, "tv_audio_carrier", "other_radio_station", "line1\nline2", "confirmed", err));
+        RecordingInfo x;
+        CHECK(t.get(n1, x) && x.sigType == "tv_audio_carrier" && x.sigState == "confirmed" && !x.voice && !x.keep);   // no side effects
+        RecordingStore re;
+        re.setRoot(dir.string());
+        re.load();
+        CHECK(re.get(n1, x) && x.sigType == "tv_audio_carrier" && x.sigSource == "other_radio_station" && x.sigNote == "line1 line2");
+        CHECK(re.setSignal(n1, "", "", "", "", err));   // clear
+        CHECK(re.get(n1, x) && x.sigType.empty() && x.sigState.empty());
+        CHECK(re.setVoice(n1, true));
+        CHECK(!re.setSignal(n1, "wefax", "", "", "confirmed", err));   // voice is never labelled
+    }
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
     const std::vector<SdrDeviceInfo> devs{{0, "rtl", "00000056"}, {1, "rtl", "00000031"}};
     CHECK(findDeviceBySerial(devs, "00000031") == 1);
     CHECK(findDeviceBySerial(devs, "31") == -1);

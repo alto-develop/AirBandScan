@@ -1,4 +1,5 @@
 #include "web/api.h"
+#include "engine/signal_types.h"
 
 #include "audio/audio_files.h"
 #include "util/log.h"
@@ -42,7 +43,8 @@ std::string recJson(const RecordingInfo& r)
       << ",\"mp3\":" << (r.hasMp3 ? 1 : 0) << ",\"w\":" << (r.hasWav ? 1 : 0) << ",\"spg\":" << (r.hasSpg ? 1 : 0) << ",\"k\":" << (r.keep ? 1 : 0)
       << ",\"hf\":" << fmt(r.hfRatio, 2) << ",\"fl\":" << fmt(r.flatness, 2) << ",\"sf\":" << fmt(r.steadyFrac, 2)
       << ",\"dig\":" << jsonEscape(r.digClass) << ",\"bw\":" << fmt(r.bw6Hz >= 0 ? r.bw6Hz / 1000.0 : -1, 1) << ",\"vad\":" << fmt(r.vadFrac, 2) << ",\"vl\":" << r.vadLeadMs << ",\"vt\":" << r.vadTailMs << ",\"vp\":" << r.vadPauseMs << ",\"snr\":" << fmt(r.snrDb, 1)
-      << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0) << "}";
+      << ",\"rx\":" << jsonEscape(r.rx) << ",\"lb\":" << jsonEscape(r.label) << ",\"dbt\":" << (r.doubtful ? 1 : 0) << ",\"rv\":" << (r.ruleVoice ? 1 : 0)
+      << ",\"sg\":" << jsonEscape(r.sigType) << ",\"sst\":" << jsonEscape(r.sigState) << ",\"ss\":" << jsonEscape(r.sigSource) << ",\"sn\":" << jsonEscape(r.sigNote) << "}";
     return o.str();
 }
 
@@ -691,6 +693,21 @@ HttpResponse App::route(const HttpRequest& req)
             if (i) o << ',';
             o << recJson(items[i]);
         }
+        o << "]}";
+        return HttpResponse::json(o.str());
+    }
+
+    if (p == "/api/signal_types")
+    {
+        std::ostringstream o;
+        int n = 0;
+        const sigtypes::Type* t = sigtypes::all(n);
+        o << "{\"types\":[";
+        for (int i = 0; i < n; ++i) o << (i ? "," : "") << "{\"id\":" << jsonEscape(t[i].id) << ",\"family\":" << jsonEscape(t[i].family) << ",\"label\":" << jsonEscape(t[i].label) << "}";
+        o << "],\"sources\":[";
+        int m = 0;
+        const char* const* s = sigtypes::sources(m);
+        for (int i = 0; i < m; ++i) o << (i ? "," : "") << jsonEscape(s[i]);
         o << "]}";
         return HttpResponse::json(o.str());
     }
@@ -1468,6 +1485,16 @@ HttpResponse App::route(const HttpRequest& req)
         std::string id = rest.substr(0, sl), act = rest.substr(sl + 1);
         bool ok = false;
         if (act == "delete") { ok = store.remove(id); dataset.purge(id); }
+        else if (act == "type")
+        {
+            // Human annotation for the dataset flow. t empty = clear. Never changes voice/keep/rules.
+            std::string err;
+            const std::string t = req.q("t", ""), st = req.q("st", "confirmed");
+            ok = store.setSignal(id, t, req.q("src", ""), req.q("note", ""), st, err);
+            if (!ok) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(err) + "}", err == "not found" ? 404 : 400);
+            const bool clip = dataset.annotate(id, t, req.q("src", ""), req.q("note", "").substr(0, 300), st);
+            return HttpResponse::json(std::string("{\"ok\":1,\"clip\":") + (clip ? "1" : "0") + "}");
+        }
         else if (act == "keep") ok = store.setKeep(id, req.q("v", "1") == "1");
         else if (act == "voice")
         {

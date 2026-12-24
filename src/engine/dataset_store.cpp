@@ -1,5 +1,6 @@
 #include "engine/dataset_store.h"
 
+#include "engine/signal_types.h"
 #include "util/log.h"
 
 #include <algorithm>
@@ -382,6 +383,216 @@ void DatasetStore::sweep()
             if (fs::remove(f.p, ec)) { total -= std::min(total, f.sz); ++expired_; }
         }
     }
+}
+
+namespace
+{
+uint32_t crcTable(int i)
+{
+    static uint32_t t[256];
+    static bool init = false;
+    if (!init)
+    {
+        for (uint32_t n = 0; n < 256; ++n)
+        {
+            uint32_t c = n;
+            for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[n] = c;
+        }
+        init = true;
+    }
+    return t[i];
+}
+uint32_t crc32Update(uint32_t crc, const unsigned char* p, size_t n)
+{
+    crc = ~crc;
+    for (size_t i = 0; i < n; ++i) crc = crcTable((crc ^ p[i]) & 0xFF) ^ (crc >> 8);
+    return ~crc;
+}
+
+// Minimal ZIP writer: method 0 (stored), no ZIP64 (the caller keeps below 4 GB and 65535 entries).
+class ZipOut
+{
+public:
+    explicit ZipOut(const std::string& path) : f_(path, std::ios::binary | std::ios::trunc) {}
+    bool ok() const { return (bool)f_; }
+    uint64_t size() const { return pos_; }
+    bool addMem(const std::string& name, const std::string& data) { return add(name, nullptr, &data); }
+    bool addFile(const std::string& name, const std::string& path) { return add(name, &path, nullptr); }
+    bool finish()
+    {
+        const uint64_t cdStart = pos_;
+        for (auto& e : dir_)
+        {
+            w32(0x02014b50); w16(20); w16(20); w16(0); w16(0); w16(0); w16(0x21); w32(e.crc); w32(e.size); w32(e.size);
+            w16((uint16_t)e.name.size()); w16(0); w16(0); w16(0); w16(0); w32(0); w32(e.off);
+            raw(e.name.data(), e.name.size());
+        }
+        const uint64_t cdSize = pos_ - cdStart;
+        w32(0x06054b50); w16(0); w16(0); w16((uint16_t)dir_.size()); w16((uint16_t)dir_.size()); w32((uint32_t)cdSize); w32((uint32_t)cdStart); w16(0);
+        f_.flush();
+        return (bool)f_;
+    }
+
+private:
+    struct E { std::string name; uint32_t crc, size, off; };
+    bool add(const std::string& name, const std::string* path, const std::string* mem)
+    {
+        if (dir_.size() >= 65000 || pos_ > 3500000000ull) return false;
+        uint32_t crc = 0;
+        uint64_t size = 0;
+        if (mem)
+        {
+            crc = crc32Update(0, (const unsigned char*)mem->data(), mem->size());
+            size = mem->size();
+        }
+        else
+        {
+            std::ifstream in(*path, std::ios::binary);
+            if (!in) return false;
+            std::vector<unsigned char> buf(1 << 16);
+            while (in)
+            {
+                in.read((char*)buf.data(), (std::streamsize)buf.size());
+                const size_t n = (size_t)in.gcount();
+                crc = crc32Update(crc, buf.data(), n);
+                size += n;
+            }
+        }
+        if (size > 3500000000ull) return false;
+        E e{name, crc, (uint32_t)size, (uint32_t)pos_};
+        w32(0x04034b50); w16(20); w16(0); w16(0); w16(0); w16(0x21); w32(crc); w32(e.size); w32(e.size); w16((uint16_t)name.size()); w16(0);
+        raw(name.data(), name.size());
+        if (mem) raw(mem->data(), mem->size());
+        else
+        {
+            std::ifstream in(*path, std::ios::binary);
+            std::vector<char> buf(1 << 16);
+            uint64_t left = size;
+            while (left && in)
+            {
+                in.read(buf.data(), (std::streamsize)std::min<uint64_t>(buf.size(), left));
+                const size_t n = (size_t)in.gcount();
+                if (!n) break;
+                raw(buf.data(), n);
+                left -= n;
+            }
+            if (left) return false;   // the file shrank while we copied it
+        }
+        dir_.push_back(e);
+        return (bool)f_;
+    }
+    void raw(const void* p, size_t n) { f_.write((const char*)p, (std::streamsize)n); pos_ += n; }
+    void w16(uint16_t v) { unsigned char b[2] = {(unsigned char)v, (unsigned char)(v >> 8)}; raw(b, 2); }
+    void w32(uint32_t v) { unsigned char b[4] = {(unsigned char)v, (unsigned char)(v >> 8), (unsigned char)(v >> 16), (unsigned char)(v >> 24)}; raw(b, 4); }
+
+    std::ofstream f_;
+    uint64_t pos_ = 0;
+    std::vector<E> dir_;
+};
+
+// Raw (still JSON-escaped) string value of  "key": "...."  in our own meta files; empty when missing.
+std::string metaStr(const std::string& s, const std::string& key)
+{
+    const std::string k = "\"" + key + "\": \"";
+    size_t p = s.find(k);
+    if (p == std::string::npos) return "";
+    p += k.size();
+    std::string out;
+    for (; p < s.size() && s[p] != '"'; ++p)
+    {
+        out += s[p];
+        if (s[p] == '\\' && p + 1 < s.size()) out += s[++p];
+    }
+    return out;
+}
+double metaNum(const std::string& s, const std::string& key, double def = 0)
+{
+    const std::string k = "\"" + key + "\": ";
+    size_t p = s.find(k);
+    return p == std::string::npos ? def : std::atof(s.c_str() + p + k.size());
+}
+std::string csvCell(std::string v)
+{
+    for (char& c : v) if (c == '"' || c == ',' || c == '\n' || c == '\r' || c == '\\') c = ' ';
+    return v;
+}
+}
+
+DatasetStore::ExportResult DatasetStore::exportZip(const std::string& outPath, bool includeUnconfirmedNoise)
+{
+    ExportResult res;
+    res.path = outPath;
+    std::error_code ec;
+    if (dir_.empty() || !fs::exists(qdir(), ec)) { res.error = "no dataset clips"; return res; }
+    fs::create_directories(fs::path(outPath).parent_path(), ec);
+    const std::string tmp = outPath + ".part";
+    ZipOut z(tmp);
+    if (!z.ok()) { res.error = "cannot create " + tmp; return res; }
+
+    std::vector<fs::path> metas;
+    for (auto& e : fs::directory_iterator(qdir(), ec))
+        if (e.is_regular_file(ec) && e.path().extension() == ".sigmf-meta") metas.push_back(e.path());
+    std::sort(metas.begin(), metas.end());
+
+    std::ostringstream man, csv;
+    csv << "sample_id,iq_file,meta_file,signal_type,signal_family,global_class_id,annotation_state,source,source_confirmed,freq_hz,receiver,capture_profile,iq_sample_rate_hz,duration_s,recording_id,comment\n";
+    man << "{\n \"export_version\": 1, \"source_system\": \"AirBandScan\", \"spec_version\": \"1\",\n"
+        << " \"class_registry\": {\"registry_id\": \"urh_rf_classes\", \"registry_version\": \"1.0.0\"},\n"
+        << " \"privacy\": \"Only clips of confirmed non-voice samples. Voice and doubtful IQ is never stored.\",\n \"samples\": [";
+    bool first = true;
+    for (auto& mp : metas)
+    {
+        std::ifstream in(mp, std::ios::binary);
+        std::string m((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const std::string state = metaStr(m, "abs:annotation_state"), type = metaStr(m, "abs:signal_type");
+        const bool okState = state == "confirmed" || (includeUnconfirmedNoise && state == "unlabeled" && type == "plain_noise");
+        const std::string stem = mp.stem().string();
+        const fs::path data = fs::path(qdir()) / (stem + ".sigmf-data");
+        if (!okState || type.empty() || !fs::exists(data, ec)) { ++res.skipped; continue; }
+        const std::string sid = metaStr(m, "abs:sample_id");
+        if (sid.size() != 64) { ++res.skipped; continue; }
+        const double rate = metaNum(m, "core:sample_rate");
+        const double dur = rate > 0 ? (double)fs::file_size(data, ec) / 8.0 / rate : 0;
+        const int gid = sigtypes::registryId(type);
+        const std::string iqName = "iq/" + sid + ".sigmf-data", metaName = "iq/" + sid + ".sigmf-meta";
+        if (!z.addFile(iqName, data.string()) || !z.addFile(metaName, mp.string())) { res.error = "zip write failed (size limit or disk)"; break; }
+        char durb[32];
+        std::snprintf(durb, sizeof(durb), "%.2f", dur);
+        man << (first ? "\n" : ",\n") << "  {\"sample_id\": \"" << sid << "\", \"iq_file\": \"" << iqName << "\", \"meta_file\": \"" << metaName << "\", "
+            << "\"signal_type\": \"" << type << "\", \"signal_family\": \"" << sigtypes::family(type) << "\", \"global_class_id\": " << (gid >= 0 ? std::to_string(gid) : "null") << ", "
+            << "\"annotation_state\": \"" << state << "\", \"source\": \"" << metaStr(m, "abs:source") << "\", \"source_confirmed\": " << (m.find("\"abs:source_confirmed\": true") != std::string::npos ? "true" : "false") << ", "
+            << "\"freq_hz\": " << num(metaNum(m, "abs:freq_hz"), 0) << ", \"receiver\": \"" << metaStr(m, "abs:receiver") << "\", \"capture_profile\": \"" << metaStr(m, "abs:capture_profile") << "\", "
+            << "\"iq_sample_rate_hz\": " << num(rate, 1) << ", \"duration_s\": " << durb << ", \"recording_id\": \"" << metaStr(m, "abs:recording_id") << "\", "
+            << "\"comment\": \"" << metaStr(m, "abs:operator_comment") << "\"}";
+        first = false;
+        csv << sid << ',' << iqName << ',' << metaName << ',' << type << ',' << sigtypes::family(type) << ',' << (gid >= 0 ? std::to_string(gid) : "") << ',' << state << ','
+            << metaStr(m, "abs:source") << ',' << (m.find("\"abs:source_confirmed\": true") != std::string::npos ? "true" : "false") << ',' << num(metaNum(m, "abs:freq_hz"), 0) << ','
+            << csvCell(metaStr(m, "abs:receiver")) << ',' << csvCell(metaStr(m, "abs:capture_profile")) << ',' << num(rate, 1) << ',' << durb << ',' << csvCell(metaStr(m, "abs:recording_id")) << ','
+            << csvCell(metaStr(m, "abs:operator_comment")) << '\n';
+        ++res.samples;
+    }
+    man << "\n ],\n \"count\": " << res.samples << "\n}\n";
+    if (res.error.empty())
+    {
+        const std::string readme =
+            "AirBandScan dataset export\n\nsamples: iq/<sample_id>.sigmf-data (cf32_le) + .sigmf-meta (SigMF with abs: fields)\n"
+            "manifest.json / manifest.csv: type, class id (urh_rf_classes 1.0.0; empty = no id yet), source, frequency, rate.\n"
+            "No YOLO boxes are included: the person confirmed the class of the clip, not its frequency box.\n"
+            "Only confirmed non-voice samples are exported. Sample IDs are SHA-256 of the IQ file.\n";
+        if (!z.addMem("manifest.json", man.str()) || !z.addMem("manifest.csv", csv.str()) || !z.addMem("README.txt", readme) || !z.finish())
+            res.error = "zip write failed";
+    }
+    res.bytes = z.size();
+    if (!res.error.empty() || res.samples == 0)
+    {
+        fs::remove(tmp, ec);
+        if (res.error.empty()) res.error = "no confirmed samples to export";
+        return res;
+    }
+    fs::rename(tmp, outPath, ec);
+    if (ec) res.error = "rename failed: " + ec.message();
+    return res;
 }
 
 DatasetStore::Stats DatasetStore::stats()

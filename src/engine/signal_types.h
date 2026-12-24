@@ -42,6 +42,22 @@ inline const char* const* sources(int& n)
     return s;
 }
 
+// Global class IDs of the URH Dataset Studio class registry (urh_rf_classes 1.0.0, active classes). Types without an ID
+// (interference, other digital, noise) are exported with global_class_id = null until the registry assigns one.
+inline int registryId(const std::string& id)
+{
+    static const char* const names[] = {"wefax", "cw", "usb", "lsb", "am", "nfm", "psk", "ft8", "cis12", "cis36", "cis112", "stanag"};
+    for (int i = 0; i < 12; ++i) if (id == names[i]) return i;
+    return -1;
+}
+inline const char* family(const std::string& id)
+{
+    int n;
+    const Type* t = all(n);
+    for (int i = 0; i < n; ++i) if (id == t[i].id) return t[i].family;
+    return "";
+}
+
 inline bool validSource(const std::string& id)
 {
     int n;

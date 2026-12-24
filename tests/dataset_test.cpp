@@ -111,18 +111,44 @@ int main()
             CHECK(fs::exists(fs::path(root) / "quarantine" / "20261224-090000_125.483MHz.sigmf-meta"));   // 30 days old but confirmed
             CHECK(d.annotate("20261224-090000_125.483MHz", "", "", "", ""));                              // clear -> unlabeled again
             CHECK(slurp(fs::path(root) / "quarantine" / "20261224-090000_125.483MHz.sigmf-meta").find("\"abs:annotation_state\": \"unlabeled\"") != std::string::npos);
+            fs::last_write_time(fs::path(root) / "quarantine" / "20261224-090000_125.483MHz.sigmf-data", fs::file_time_type::clock::now());   // the test aged it by hand
+        }
+
+        // ---- export: only confirmed samples, valid ZIP with manifest ----
+        {
+            CHECK(d.submit(cand("exp_a", 3200)) && d.submit(cand("exp_b", 3200, 0.3f)) && d.submit(cand("exp_c", 3200, 0.6f)));
+            CHECK(waitFor(d, 4));
+            CHECK(d.annotate("exp_a", "wefax", "unknown", "fax", "confirmed"));
+            CHECK(d.annotate("exp_b", "comb_interference", "switching_power_supply", "", "rejected"));   // rejected: not exported
+            // exp_c stays unlabeled
+            const std::string zp = "datasettest_export/out.zip";
+            auto er = d.exportZip(zp);
+            CHECK(er.error.empty() && er.samples == 1 && er.skipped >= 2);
+            CHECK(fs::exists(zp) && !fs::exists(zp + ".part"));
+            const int rc = std::system(("python3 -c \"import zipfile,json,sys; z=zipfile.ZipFile('" + zp + "'); assert z.testzip() is None; "
+                                        "m=json.loads(z.read('manifest.json')); s=m['samples']; assert len(s)==1 and s[0]['global_class_id']==0 and s[0]['signal_type']=='wefax'; "
+                                        "n=s[0]['sample_id']; assert len(z.read('iq/'+n+'.sigmf-data'))==3200*8; json.loads(z.read('iq/'+n+'.sigmf-meta')); "
+                                        "assert 'manifest.csv' in z.namelist() and 'README.txt' in z.namelist()\"").c_str());
+            CHECK(rc == 0);
+            CHECK(d.annotate("exp_c", "comb_interference", "", "", "confirmed"));
+            auto e2 = d.exportZip("datasettest_export/out2.zip");
+            CHECK(e2.samples == 2 && std::string(slurp("datasettest_export/out2.zip")).find("manifest.json") != std::string::npos);
+            CHECK(d.purge("exp_a") == 2 && d.purge("exp_b") == 2 && d.purge("exp_c") == 2);
+            CHECK(d.exportZip("datasettest_export/none.zip").samples == 0 && !fs::exists("datasettest_export/none.zip"));
+            fs::remove_all("datasettest_export");
         }
 
         // purge by id (e.g. "It's voice") and by frequency (rule voice)
         CHECK(d.purge("20261224-090000_125.483MHz") == 2);
         CHECK(d.stats().files == 0);
-        CHECK(d.submit(cand("a", 1000)) && d.submit(cand("b", 1000, 0.5f)));
-        CHECK(waitFor(d, 3));
+        { const uint64_t w0 = d.stats().written; CHECK(d.submit(cand("a", 1000)) && d.submit(cand("b", 1000, 0.5f)));
+        CHECK(waitFor(d, w0 + 2)); }
         CHECK(d.purgeByFreq(125.4833e6 + 2000, 4000) == 2 && d.stats().files == 0);
 
         // TTL: an old clip is removed, a new one stays
+        const uint64_t w1 = d.stats().written;
         CHECK(d.submit(cand("old", 1000)) && d.submit(cand("new", 1000, 0.2f)));
-        CHECK(waitFor(d, 5));
+        CHECK(waitFor(d, w1 + 2));
         for (const char* ext : {".sigmf-data", ".sigmf-meta"})
             fs::last_write_time(q / (std::string("old") + ext), fs::file_time_type::clock::now() - std::chrono::hours(24 * 8));
         d.sweep();
@@ -133,8 +159,9 @@ int main()
         d.configure(root, 0.25, 7);
         for (int i = 0; i < 3; ++i)
         {
+            const uint64_t w2 = d.stats().written;
             CHECK(d.submit(cand("q" + std::to_string(i), 12500, 0.1f * i)));   // 100 kB each
-            CHECK(waitFor(d, 6 + i));
+            CHECK(waitFor(d, w2 + 1));
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
         }
         d.sweep();

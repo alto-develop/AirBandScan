@@ -176,13 +176,26 @@ interference kinds, `plain_noise` as a negative sample, `unknown_signal`), an op
 * A confirmed or rejected clip is no longer subject to the quarantine TTL/quota; only a person can remove it.
 * Type names are stable ids; global YOLO class IDs stay in the URH class registry and are mapped at export (stage 5).
 
+## 7b. Manual export (stage 5, implemented)
+
+*Not decoded* has an **Export dataset** button (`POST /api/dataset/export`, download from `/dataset/export/<name>.zip`;
+the last three exports are kept in `<dataset_dir>/export/`). The ZIP (stored, no compression) holds only clips whose
+type a person **confirmed**: `iq/<sample_id>.sigmf-data` + `.sigmf-meta`, `manifest.json`, `manifest.csv`, `README.txt`.
+Unlabeled and rejected clips are skipped. `?noise=1` also includes unlabeled clips that are explicitly `plain_noise`.
+
+* `global_class_id` comes from the URH registry `urh_rf_classes 1.0.0` (ids 0-11: wefax, cw, usb, lsb, am, nfm, psk, ft8,
+  cis12, cis36, cis112, stanag); other types (interference, other digital, noise) are `null` until the registry assigns ids.
+* No YOLO boxes: a person confirmed the class of the clip, not a frequency box. Spectrogram images and labels are made on
+  the URH side from the SigMF files (geometry profile, section 5); VHF geometry parameters are still open.
+* Limits: no ZIP64, so up to ~3.5 GB and 65000 entries per export.
+
 ## 8. Order of work
 
 1. This document (done, no behaviour change).
 2. Prototype measurement of the raw-IQ listener and decimation cost; fix capture/geometry profiles.
 3. Dataset Capture module (off by default) + quarantine + manifest.
 4. "Signal type" field and confirmation flow in To review (done).
-5. Manual ZIP export (YOLO labels via a profile).
+5. Manual ZIP export (done: SigMF + manifest; YOLO labels/images are generated on the URH side by a profile).
 6. Python YOLO worker (separate process, suggestions only).
 7. Optional dataset service and active learning.
 

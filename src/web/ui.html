@@ -282,6 +282,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
           <div class="spacer"></div>
           <div class="tools">
             <label>Frequency <select id="oFreq"><option value="">All</option></select></label>
+            <button class="btn sm" id="exportDs" title="Download a ZIP with the IQ clips you confirmed (SigMF + manifest). Needs dataset_capture and confirmed signal types.">Export dataset</button>
             <button class="btn sm danger" id="clearOther">Delete all</button>
           </div>
         </div>
@@ -931,6 +932,9 @@ async function loadOther(reset) {
   syncPlayer();
 }
 $("#oMore").querySelector("button").onclick = () => { oLimit += 30; loadOther(false); };
+$("#exportDs").onclick = async () => {
+  const x = await post("/api/dataset/export");
+  if (x.ok) { toast(x.samples + " confirmed sample(s) exported"); location.href = x.url; } else toast(x.error || "Export failed"); };
 $("#clearOther").onclick = async () => { if (!confirm("Delete every recording in 'Not decoded as voice'? (Recordings marked Keep stay; To review is not touched.)")) return; const r = await post("/api/recordings/delete?kind=other"); toast(r.deleted + " deleted"); pollStatus(); };
 
 const RPAGE = 12;

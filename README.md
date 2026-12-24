@@ -755,7 +755,8 @@ Voice and doubtful recordings are never written to disk. The only exception is t
 `dataset_nonvoice_ranges` (frequencies you state are never voice). Clips are purged when the recording is deleted or
 marked as voice, and expire after `dataset_quarantine_days` (7) or when `dataset_quarantine_mb` (1024) is exceeded.
 Writing is done by a background thread with a bounded queue: a slow disk drops clips, it never delays the scanner.
-Statistics: `GET /api/dataset`. Details: `docs/DATASET_SPEC.md`.
+Confirm the type of a clip in *Not decoded* / *To review* (Signal type + Confirm), then **Export dataset** downloads a ZIP of the
+confirmed clips (SigMF + manifest). Statistics: `GET /api/dataset`. Details: `docs/DATASET_SPEC.md`.
 
 ## License
 

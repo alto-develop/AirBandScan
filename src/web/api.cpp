@@ -6,6 +6,8 @@
 #include "version.h"
 
 #include <cmath>
+#include <ctime>
+#include <chrono>
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -484,6 +486,49 @@ HttpResponse App::route(const HttpRequest& req)
         r.contentType = "text/html; charset=utf-8";
         r.staticData = kUiHtml;
         r.staticSize = kUiHtmlSize;
+        return r;
+    }
+
+    // ---- Dataset export (manual, stage 5): ZIP of the human-confirmed clips ----
+    if (p == "/api/dataset/export" && post)
+    {
+        const std::string dir = dataset.stats().dir;
+        if (dir.empty()) return HttpResponse::json("{\"ok\":0,\"error\":\"dataset directory is not configured\"}", 400);
+        const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        char nb[64];
+        std::time_t tt = (std::time_t)now;
+        std::tm tmv{};
+#ifdef _WIN32
+        gmtime_s(&tmv, &tt);
+#else
+        gmtime_r(&tt, &tmv);
+#endif
+        std::strftime(nb, sizeof(nb), "airbandscan_dataset_%Y%m%d-%H%M%S.zip", &tmv);
+        const std::filesystem::path ed = std::filesystem::path(dir) / "export";
+        auto r = dataset.exportZip((ed / nb).string(), req.q("noise", "0") == "1");
+        if (!r.error.empty()) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(r.error) + ",\"skipped\":" + std::to_string(r.skipped) + "}", 409);
+        std::vector<std::filesystem::path> old;   // keep the last three exports only
+        std::error_code ec;
+        for (auto& e : std::filesystem::directory_iterator(ed, ec))
+            if (e.path().extension() == ".zip") old.push_back(e.path());
+        std::sort(old.begin(), old.end());
+        while (old.size() > 3) { std::filesystem::remove(old.front(), ec); old.erase(old.begin()); }
+        return HttpResponse::json("{\"ok\":1,\"samples\":" + std::to_string(r.samples) + ",\"skipped\":" + std::to_string(r.skipped) + ",\"bytes\":" + std::to_string(r.bytes) + ",\"url\":" + jsonEscape(std::string("/dataset/export/") + nb) + "}");
+    }
+    if (p.rfind("/dataset/export/", 0) == 0)
+    {
+        const std::string name = p.substr(16);
+        bool okName = name.size() > 4 && name.size() < 80 && name.compare(name.size() - 4, 4, ".zip") == 0 && name.rfind("airbandscan_dataset_", 0) == 0;
+        for (char ch : name) if (!(std::isalnum((unsigned char)ch) || ch == '_' || ch == '-' || ch == '.')) okName = false;
+        const std::string dir = dataset.stats().dir;
+        if (!okName || dir.empty()) return HttpResponse::text(404, "not found");
+        const std::filesystem::path f = std::filesystem::path(dir) / "export" / name;
+        std::error_code ec;
+        if (!std::filesystem::exists(f, ec)) return HttpResponse::text(404, "not found");
+        HttpResponse r;
+        r.contentType = "application/zip";
+        r.filePath = f.string();
+        r.downloadName = name;
         return r;
     }
 

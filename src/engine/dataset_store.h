@@ -49,6 +49,10 @@ public:
     int purgeByFreq(double freqHz, double matchHz); // removes clips near a frequency (rule voice)
     // A person confirmed/rejected the type of the clip: rewrites the annotation fields in its meta. False if no clip.
     bool annotate(const std::string& id, const std::string& type, const std::string& source, const std::string& note, const std::string& state);
+    struct ExportResult { int samples = 0, skipped = 0; uint64_t bytes = 0; std::string path, error; };
+    // Manual export (stage 5): a ZIP (store, no compression) of the human-CONFIRMED clips with SigMF files, manifest.json/csv.
+    // Rejected, unlabeled and stale clips are not exported. Runs in the caller's thread; the scanner is not involved.
+    ExportResult exportZip(const std::string& outPath, bool includeUnconfirmedNoise = false);
     void sweep();                                 // TTL + quota now (also runs periodically)
     Stats stats();
 

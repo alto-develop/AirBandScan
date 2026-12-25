@@ -823,6 +823,8 @@ void Scanner::detect(WinState& W, const std::vector<float>& sm, uint64_t frameEn
         {
             SpectralShape sh = measureShape(rel, p, iLo_, iHi_, binHz_);
             ch->setShape(sh.bw6Hz, sh.bw15Hz);
+            if (sh.loBin6 >= 0)   // absolute edges of the measured -6 dB region (bin k is centred on centerHz_ + (k - N/2) * binHz)
+                ch->setBox(centerHz_ + (sh.loBin6 - N_ / 2 - 0.5) * binHz_, centerHz_ + (sh.hiBin6 - N_ / 2 + 0.5) * binHz_, binHz_, sh.atEdge6);
             ch->setJam(W.jam);
         }
         ch->push(blk);

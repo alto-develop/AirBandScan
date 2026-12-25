@@ -25,6 +25,12 @@ struct DatasetCandidate
     double peakDb = 0, snrDb = 0, jamDb = 0;
     bool declaredNonvoice = false;  // captured because of dataset_nonvoice_ranges, not by the classifier alone
     double iqRateHz = 0;
+    // Capture window and the measured shape of this transmission (from the scanner frame that opened it)
+    double windowCenterHz = 0, windowWidthHz = 0;
+    double bw6Hz = -1, bw15Hz = -1;               // -1 = not measured
+    double measuredLowHz = 0, measuredHighHz = 0; // absolute -6 dB edges (0 = not measured)
+    double boxMarginHz = 0;                       // technical margin added to the suggested box (one scanner bin)
+    bool shapeAtScannerEdge = false;
     std::vector<std::complex<float>> iq;
 };
 

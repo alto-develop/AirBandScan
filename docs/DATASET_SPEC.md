@@ -189,6 +189,25 @@ Unlabeled and rejected clips are skipped. `?noise=1` also includes unlabeled cli
   the URH side from the SigMF files (geometry profile, section 5); VHF geometry parameters are still open.
 * Limits: no ZIP64, so up to ~3.5 GB and 65000 entries per export.
 
+## 7c. Shape metadata and suggested box (implemented)
+
+Each clip's SigMF meta carries what was measured **for that transmission** (the Channel keeps its own copy from the
+scanner frame that opened it, so later hops do not change it):
+
+* `abs:window_center_hz`, `abs:window_width_hz` (= `dataset_window_khz`, default 25, 10-150), `abs:iq_sample_rate_hz`.
+  Output rate is 1.28 x the window, rounded to a smooth decimation of the SDR rate (25 kHz -> 32 kHz at 2.4 MS/s; 60 kHz -> 80 kHz).
+  `dataset_test` measures the window: flat inside, **-6 dB at the nominal edge**, > 70 dB rejection beyond 0.85 x the width.
+* `abs:shape_measured_at = scanner_open_frame`, `abs:bw6_hz`, `abs:bw15_hz` (null if unmeasured: the scanner measures only when the
+  peak on the opening frame is >= 8 dB above the noise, bins <= 4 kHz).
+* `abs:touches_window_edge` (measured box + one-bin margin reaches the capture window edge, or the -6 dB region reached the
+  scanner window edge), `abs:box_uncertain` and `abs:box_uncertain_reason`
+  (`not_measured | touches_capture_window_edge | touches_scanner_window_edge`).
+* A SigMF annotation with **absolute** `core:freq_lower_edge`/`core:freq_upper_edge` (Hz) and the whole clip in time
+  (`core:sample_start 0`, `core:sample_count`), `abs:box_source = scanner_bw6`, `abs:box_confirmed = false`, the raw measured
+  edges and the margin (one scanner bin). It is only a suggestion for annotation, never ground truth. **No annotation is
+  written when the box is uncertain.** Normalised YOLO coordinates are not stored: they depend on the future geometry profile.
+* Old clips without these fields still load, annotate and export (`box_uncertain` reads as true).
+
 ## 8. Order of work
 
 1. This document (done, no behaviour change).

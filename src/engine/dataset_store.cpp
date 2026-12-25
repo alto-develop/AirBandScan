@@ -220,6 +220,12 @@ bool DatasetStore::write(const DatasetCandidate& c)
     }
     else return false;
 
+    // Suggested box: only when the width was measured, the region did not touch the scanner window edge and fits the capture window.
+    const bool measured = c.bw6Hz >= 0 && c.measuredHighHz > c.measuredLowHz;
+    const double lowEdge = c.measuredLowHz - c.boxMarginHz, highEdge = c.measuredHighHz + c.boxMarginHz;
+    const bool touches = measured && (c.shapeAtScannerEdge || lowEdge <= c.windowCenterHz - c.windowWidthHz / 2 || highEdge >= c.windowCenterHz + c.windowWidthHz / 2);
+    std::string reason = !measured ? "not_measured" : (c.shapeAtScannerEdge ? "touches_scanner_window_edge" : "touches_capture_window_edge");
+    const bool box = measured && !touches;
     std::ostringstream o;
     o << "{\n \"global\": {\"core:datatype\": \"cf32_le\", \"core:sample_rate\": " << num(c.iqRateHz, 1) << ", \"core:version\": \"1.2.0\",\n"
       << "  \"core:description\": " << esc("AirBandScan dataset candidate (not confirmed)") << ",\n"
@@ -232,9 +238,18 @@ bool DatasetStore::write(const DatasetCandidate& c)
       << "  \"abs:modulation\": " << esc(c.modulation) << ", \"abs:scan_mode\": " << esc(c.scanMode) << ", \"abs:peak_db\": " << num(c.peakDb, 1)
       << ", \"abs:snr_db\": " << num(c.snrDb, 1) << ", \"abs:jam_db\": " << num(c.jamDb, 1) << ", \"abs:dig_class\": " << esc(c.digClass) << ",\n"
       << "  \"abs:classifier_reason\": " << esc(c.classifierReason) << ", \"abs:declared_nonvoice_range\": " << (c.declaredNonvoice ? "true" : "false") << ",\n"
+      << "  \"abs:window_center_hz\": " << num(c.windowCenterHz, 0) << ", \"abs:window_width_hz\": " << num(c.windowWidthHz, 0) << ", \"abs:iq_sample_rate_hz\": " << num(c.iqRateHz, 1) << ",\n"
+      << "  \"abs:shape_measured_at\": \"scanner_open_frame\", \"abs:bw6_hz\": " << (measured ? num(c.bw6Hz, 0) : std::string("null")) << ", \"abs:bw15_hz\": " << (c.bw15Hz >= 0 ? num(c.bw15Hz, 0) : std::string("null")) << ",\n"
+      << "  \"abs:touches_window_edge\": " << (measured ? (touches ? "true" : "false") : "null") << ", \"abs:box_uncertain\": " << (box ? "false" : "true")
+      << ", \"abs:box_uncertain_reason\": " << (box ? "null" : esc(reason)) << ",\n"
       << "  \"abs:annotation_state\": \"unlabeled\", \"abs:source\": \"unknown\", \"abs:source_confirmed\": false},\n"
       << " \"captures\": [{\"core:sample_start\": 0, \"core:frequency\": " << num(c.freqHz, 0) << ", \"core:datetime\": " << esc(isoTime(c.startMs)) << "}],\n"
-      << " \"annotations\": []\n}\n";
+      << " \"annotations\": [";
+    if (box)   // a suggestion only: absolute edges in Hz and the whole clip in time; a person confirms or corrects it
+        o << "{\"core:sample_start\": 0, \"core:sample_count\": " << c.iq.size() << ", \"core:freq_lower_edge\": " << num(lowEdge, 0) << ", \"core:freq_upper_edge\": " << num(highEdge, 0)
+          << ", \"core:label\": \"unconfirmed box\", \"abs:box_source\": \"scanner_bw6\", \"abs:box_confirmed\": false, \"abs:box_margin_hz\": " << num(c.boxMarginHz, 0)
+          << ", \"abs:measured_lower_edge_hz\": " << num(c.measuredLowHz, 0) << ", \"abs:measured_upper_edge_hz\": " << num(c.measuredHighHz, 0) << "}";
+    o << "]\n}\n";
     std::ofstream mf(base + ".sigmf-meta.part", std::ios::binary);
     mf << o.str();
     mf.close();
@@ -561,7 +576,8 @@ DatasetStore::ExportResult DatasetStore::exportZip(const std::string& outPath, b
         std::snprintf(durb, sizeof(durb), "%.2f", dur);
         man << (first ? "\n" : ",\n") << "  {\"sample_id\": \"" << sid << "\", \"iq_file\": \"" << iqName << "\", \"meta_file\": \"" << metaName << "\", "
             << "\"signal_type\": \"" << type << "\", \"signal_family\": \"" << sigtypes::family(type) << "\", \"global_class_id\": " << (gid >= 0 ? std::to_string(gid) : "null") << ", "
-            << "\"annotation_state\": \"" << state << "\", \"source\": \"" << metaStr(m, "abs:source") << "\", \"source_confirmed\": " << (m.find("\"abs:source_confirmed\": true") != std::string::npos ? "true" : "false") << ", "
+            << "\"annotation_state\": \"" << state << "\", "
+            << "\"box_uncertain\": " << (m.find("\"abs:box_uncertain\": false") != std::string::npos ? "false" : "true") << ", \"bw6_hz\": " << (m.find("\"abs:bw6_hz\": null") != std::string::npos || m.find("\"abs:bw6_hz\"") == std::string::npos ? std::string("null") : num(metaNum(m, "abs:bw6_hz"), 0)) << ", \"window_width_hz\": " << num(metaNum(m, "abs:window_width_hz"), 0) << ", \"source\": \"" << metaStr(m, "abs:source") << "\", \"source_confirmed\": " << (m.find("\"abs:source_confirmed\": true") != std::string::npos ? "true" : "false") << ", "
             << "\"freq_hz\": " << num(metaNum(m, "abs:freq_hz"), 0) << ", \"receiver\": \"" << metaStr(m, "abs:receiver") << "\", \"capture_profile\": \"" << metaStr(m, "abs:capture_profile") << "\", "
             << "\"iq_sample_rate_hz\": " << num(rate, 1) << ", \"duration_s\": " << durb << ", \"recording_id\": \"" << metaStr(m, "abs:recording_id") << "\", "
             << "\"comment\": \"" << metaStr(m, "abs:operator_comment") << "\"}";

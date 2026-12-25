@@ -200,6 +200,7 @@ std::map<std::string, std::string> Config::toMap() const
     m["wideband_max_peak_db"] = num(widebandMaxPeakDb, 1);
     m["dataset_capture"] = datasetCapture ? "1" : "0";
     m["dataset_clip_s"] = num(datasetClipS, 1);
+    m["dataset_window_khz"] = num(datasetWindowKhz, 1);
     m["dataset_nonvoice_ranges"] = formatRanges(datasetNonvoice);
     m["dataset_dir"] = datasetDir;
     m["dataset_quarantine_mb"] = num(datasetQuarantineMb, 0);
@@ -440,6 +441,7 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "wideband_radius_khz") { if (!needNum(5, 100)) return false; c.widebandRadiusKhz = d; }
         else if (key == "dataset_capture") c.datasetCapture = toBool(v);
         else if (key == "dataset_clip_s") { if (!needNum(1, 10)) return false; c.datasetClipS = d; }
+        else if (key == "dataset_window_khz") { if (!needNum(10, 150)) return false; c.datasetWindowKhz = d; }
         else if (key == "dataset_nonvoice_ranges") { if (!parseRanges(v, c.datasetNonvoice, err)) return false; }
         else if (key == "dataset_dir") { if (v.empty() || v.size() > 200) { err = "dataset_dir: empty or too long"; return false; } c.datasetDir = v; }
         else if (key == "dataset_quarantine_mb") { if (!needNum(50, 1000000)) return false; c.datasetQuarantineMb = d; }

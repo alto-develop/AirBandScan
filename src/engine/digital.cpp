@@ -13,7 +13,16 @@ SpectralShape measureShape(const std::vector<float>& rel, int peak, int lo, int 
         while (b + 1 <= hi && rel[b + 1] >= thr) ++b;
         return (b - a + 1) * binHz;
     };
-    if (rel[peak] >= 8.0f) s.bw6Hz = width(6.0);
+    if (rel[peak] >= 8.0f)
+    {
+        s.bw6Hz = width(6.0);
+        const float thr = rel[peak] - 6.0f;
+        int a = peak, b = peak;
+        while (a - 1 >= lo && rel[a - 1] >= thr) --a;
+        while (b + 1 <= hi && rel[b + 1] >= thr) ++b;
+        s.loBin6 = a; s.hiBin6 = b;
+        s.atEdge6 = a == lo || b == hi;
+    }
     if (rel[peak] >= 18.0f) s.bw15Hz = width(15.0);
     return s;
 }

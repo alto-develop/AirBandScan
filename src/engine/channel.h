@@ -60,6 +60,8 @@ public:
     // shape of the signal in the scanner spectrum when the transmission opened
     void setJam(double db) { jam_ = db; }
     void setShape(double bw6Hz, double bw15Hz) { bw6_ = bw6Hz; bw15_ = bw15Hz; }
+    // Measured -6 dB edges (absolute Hz) from the opening frame, the bin width used and whether the region touched the scanner window edge.
+    void setBox(double lowHz, double highHz, double binHz, bool atScannerEdge) { boxLow_ = lowHz; boxHigh_ = highHz; boxBin_ = binHz; boxAtScannerEdge_ = atScannerEdge; }
     double peakDb() const { return peakDb_; }
     float  audioLevel() const { return audioLevel_.load(); }
     size_t queued();
@@ -89,6 +91,9 @@ private:
     std::atomic<uint64_t> lastActive_;
     uint64_t firstActive_ = 0;
     std::atomic<double> bw6_{-1.0}, bw15_{-1.0}, jam_{-1.0};
+    std::atomic<double> boxLow_{0.0}, boxHigh_{0.0}, boxBin_{0.0};
+    std::atomic<bool> boxAtScannerEdge_{false};
+    double capWindowHz_ = 25000.0;
     std::atomic<double> relDb_{0.0};
     double peakDb_ = 0.0;
     double levelSum_ = 0.0;

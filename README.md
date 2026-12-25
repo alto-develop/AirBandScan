@@ -749,7 +749,7 @@ Docker support was contributed by [Ameer Dawood](https://github.com/ameer1234567
 
 ## Dataset capture (off by default)
 
-Per receiver `dataset_capture = 1` saves short IQ clips (`dataset_clip_s`, 1-10 s, default 4, decimated to 32 kHz) of
+Per receiver `dataset_capture = 1` saves short IQ clips (`dataset_clip_s`, 1-10 s, default 4; window `dataset_window_khz`, 10-150 kHz, default 25 -> 32 kHz IQ) of
 **reliable non-voice** transmissions into `<dataset_dir>/quarantine/` as SigMF (`.sigmf-data` cf32_le + `.sigmf-meta`).
 Voice and doubtful recordings are never written to disk. The only exception is the operator-declared
 `dataset_nonvoice_ranges` (frequencies you state are never voice). Clips are purged when the recording is deleted or

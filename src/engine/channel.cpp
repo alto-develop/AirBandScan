@@ -98,8 +98,9 @@ Channel::Channel(int id, const Config& cfg, RecordingStore& store, double fs,
     nextSample_ = firstSample;
     if (dataset_ && cfg.datasetCapture)
     {
-        // VHF_25K draft profile: 25 kHz window around the channel, ~32 kHz complex samples
-        cap_ = std::make_unique<Channelizer>(fs, freqHz - centerHz, 25000.0, 32000.0);
+        // dataset_window_khz (default 25 = VHF_25K draft profile): window around the channel, complex samples at 1.28 x the window
+        capWindowHz_ = cfg.datasetWindowKhz * 1000.0;
+        cap_ = std::make_unique<Channelizer>(fs, freqHz - centerHz, capWindowHz_, std::round(capWindowHz_ * 1.28 / 100.0) * 100.0);
         capMax_ = (size_t)(cfg.datasetClipS * cap_->outputRate());
         capIq_.reserve(capMax_);
     }
@@ -326,7 +327,7 @@ void Channel::finish()
         c.sensorId = cfg_.sensorId.empty() ? "abs_" + cfg_.receiverName : cfg_.sensorId;
         c.hardwareProfile = cfg_.hardwareProfile.empty() ? cfg_.device : cfg_.hardwareProfile;
         c.antenna = cfg_.antenna; c.filter = cfg_.filter; c.site = cfg_.site;
-        c.modulation = cfg_.modulation; c.scanMode = cfg_.scanMode; c.profile = "VHF_25K";
+        c.modulation = cfg_.modulation; c.scanMode = cfg_.scanMode; c.profile = std::fabs(capWindowHz_ - 25000.0) < 1 ? "VHF_25K" : "EXP_" + std::to_string((int)std::lround(capWindowHz_ / 1000.0)) + "K";
         c.rule = fe.rule;
         c.startMs = startMs_; c.freqHz = freqHz_; c.sdrCenterHz = centerHz_; c.sdrRateHz = fs_;
         c.gainDb = cfg_.gainDb; c.converterMhz = cfg_.converterHz / 1e6;
@@ -334,6 +335,11 @@ void Channel::finish()
         c.classifierReason = v.reason;
         c.declaredNonvoice = capDeclared && !(!doubtful && noSpeechAtAll(vad, v.voicedFrac));
         c.iqRateHz = cap_->outputRate();
+        // Shape of THIS transmission, taken from the frame that opened it (Channel keeps its own copy: the scanner may have hopped since)
+        c.windowCenterHz = freqHz_; c.windowWidthHz = capWindowHz_;
+        c.bw6Hz = bw6_.load(); c.bw15Hz = bw15_.load();
+        c.measuredLowHz = boxLow_.load(); c.measuredHighHz = boxHigh_.load(); c.boxMarginHz = boxBin_.load();
+        c.shapeAtScannerEdge = boxAtScannerEdge_.load();
         c.iq = capIq_;
         dataset_->submit(std::move(c));
     };

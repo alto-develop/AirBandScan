@@ -2,6 +2,7 @@
 // on simulated signals. ninja -C build dataset_test && ./build/dataset_test
 #include "engine/dataset_store.h"
 #include "engine/freq_registry.h"
+#include "dsp/channelizer.h"
 #include "engine/scanner.h"
 #include "engine/recording_store.h"
 #include "sim_source.h"
@@ -78,6 +79,76 @@ int main()
     // SHA-256 test vectors
     CHECK(DatasetStore::sha256Hex("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     CHECK(DatasetStore::sha256Hex("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+
+    // ---- the captured window really is as wide as dataset_window_khz says ----
+    for (double wk : {25.0, 60.0})
+    {
+        auto gainAt = [&](double offHz) {
+            Channelizer ch(2.4e6, 0.0, wk * 1000.0, std::round(wk * 1280.0 / 100.0) * 100.0);
+            std::vector<float> in(2 * 2400000);
+            for (int i = 0; i < 2400000; ++i) { const double ph = 2 * M_PI * offHz * i / 2.4e6; in[2 * i] = (float)std::cos(ph); in[2 * i + 1] = (float)std::sin(ph); }
+            std::vector<std::complex<float>> out;
+            ch.process(in.data(), 2400000, out);
+            double p = 0;
+            const size_t n0 = out.size() / 2;
+            for (size_t i = n0; i < out.size(); ++i) p += std::norm(out[i]);
+            return 10 * std::log10(p / (out.size() - n0));
+        };
+        const double inside = gainAt(wk * 1000.0 * 0.35), edge = gainAt(wk * 1000.0 * 0.5), outside = gainAt(wk * 1000.0 * 0.85);
+        std::printf("window %.0f kHz: +35%% %.1f dB, edge %.1f dB, +85%% %.1f dB\n", wk, inside, edge, outside);
+        CHECK(inside > -1.0);                    // flat inside the window
+        CHECK(edge < -2.0 && edge > -12.0);      // the nominal edge is the ~-6 dB point
+        CHECK(outside < -30.0);                  // outside it is rejected
+    }
+
+    // ---- shape metadata and the suggested box ----
+    {
+        const std::string r2 = "datasettest_shape";
+        fs::remove_all(r2);
+        DatasetStore d;
+        d.configure(r2, 1024, 7);
+        auto with = [&](const std::string& id, double bw6, double lo, double hi, bool scannerEdge, float seed) {
+            DatasetCandidate c = cand(id, 1000, seed);
+            c.windowCenterHz = 125.4833e6; c.windowWidthHz = 25000; c.bw6Hz = bw6; c.bw15Hz = bw6 >= 0 ? bw6 * 1.5 : -1;
+            c.measuredLowHz = lo; c.measuredHighHz = hi; c.boxMarginHz = 586; c.shapeAtScannerEdge = scannerEdge;
+            return c;
+        };
+        const uint64_t w0 = d.stats().written;
+        d.submit(with("ok", 6000, 125.4803e6, 125.4863e6, false, 0.1f));
+        d.submit(with("edge", 30000, 125.4683e6, 125.4983e6, false, 0.2f));      // wider than the window
+        d.submit(with("scanedge", 4000, 125.4813e6, 125.4853e6, true, 0.3f));    // reaches the scanner window edge
+        d.submit(with("none", -1, 0, 0, false, 0.4f));                            // not measured
+        CHECK(waitFor(d, w0 + 4));
+        auto meta = [&](const char* id) { return slurp(fs::path(r2) / "quarantine" / (std::string(id) + ".sigmf-meta")); };
+        const std::string ok = meta("ok");
+        CHECK(ok.find("\"abs:box_uncertain\": false") != std::string::npos && ok.find("\"abs:touches_window_edge\": false") != std::string::npos);
+        CHECK(ok.find("\"core:freq_lower_edge\": 125479714") != std::string::npos && ok.find("\"core:freq_upper_edge\": 125486886") != std::string::npos);
+        CHECK(ok.find("\"abs:box_source\": \"scanner_bw6\"") != std::string::npos && ok.find("\"abs:box_confirmed\": false") != std::string::npos);
+        CHECK(ok.find("\"core:sample_count\": 1000") != std::string::npos);                  // time extent = the clip
+        CHECK(ok.find("\"abs:window_width_hz\": 25000") != std::string::npos && ok.find("\"abs:measured_lower_edge_hz\": 125480300") != std::string::npos);
+        for (const char* id : {"edge", "scanedge", "none"})
+            CHECK(meta(id).find("\"core:freq_lower_edge\"") == std::string::npos && meta(id).find("\"abs:box_uncertain\": true") != std::string::npos);
+        CHECK(meta("edge").find("touches_capture_window_edge") != std::string::npos);
+        CHECK(meta("scanedge").find("touches_scanner_window_edge") != std::string::npos);
+        CHECK(meta("none").find("\"abs:bw6_hz\": null") != std::string::npos && meta("none").find("\"abs:touches_window_edge\": null") != std::string::npos && meta("none").find("not_measured") != std::string::npos);
+        // a person confirms: annotation and export still work and carry the uncertainty flag
+        CHECK(d.annotate("ok", "tv_audio_carrier", "", "", "confirmed") && d.annotate("none", "plain_noise", "", "", "confirmed"));
+        auto er = d.exportZip(r2 + "/x.zip");
+        CHECK(er.samples == 2);
+        CHECK(std::system(("python3 -c \"import zipfile,json; z=zipfile.ZipFile('" + r2 + "/x.zip'); s={x['signal_type']:x for x in json.loads(z.read('manifest.json'))['samples']}; "
+                           "assert s['tv_audio_carrier']['box_uncertain'] is False and s['tv_audio_carrier']['bw6_hz']==6000 and s['plain_noise']['box_uncertain'] is True and s['plain_noise']['bw6_hz'] is None\"").c_str()) == 0);
+        // an OLD clip (no shape fields at all) is still annotated and exported
+        {
+            std::string m = slurp(fs::path(r2) / "quarantine" / "none.sigmf-meta");
+            size_t a = m.find("  \"abs:window_center_hz\""), b = m.find("  \"abs:annotation_state\"");
+            m.erase(a, b - a);
+            size_t an = m.find("\"annotations\": ["); m.replace(an, std::string::npos, "\"annotations\": []\n}\n");
+            std::ofstream(fs::path(r2) / "quarantine" / "none.sigmf-meta", std::ios::binary | std::ios::trunc) << m;
+            CHECK(d.annotate("none", "cw", "", "", "confirmed"));
+            CHECK(d.exportZip(r2 + "/y.zip").samples == 2);
+        }
+        fs::remove_all(r2);
+    }
 
     const std::string root = "datasettest_store";
     fs::remove_all(root);
@@ -197,7 +268,7 @@ int main()
 
     // 1. capture off (default): nothing is written, no directory appears
     {
-        SimSource::signals = {{118.500e6, 6.0, 8.0, 0.5, 2}};   // an AM carrier: steady, no speech
+        SimSource::signals = {{118.500e6, 6.0, 8.0, 2.0, 2}};   // an AM carrier: steady, no speech
         DatasetStore ds;
         ds.configure("datasettest_off", 1024, 7);
         auto r = runScan(c, "datasettest_rec0", ds, 18);
@@ -206,9 +277,10 @@ int main()
     }
     // 2. capture on: the steady carrier is a reliable non-voice -> one clip of the configured length at 32 kHz
     {
-        SimSource::signals = {{118.500e6, 6.0, 8.0, 0.5, 2}};
+        SimSource::signals = {{118.500e6, 6.0, 8.0, 2.0, 2}};
         Config on = c;
         on.datasetCapture = true;
+        on.startLevelDb = 20;   // the shape is measured on the opening frame and needs a peak >= 8 dB: open on a clear signal
         DatasetStore ds;
         ds.configure("datasettest_on", 1024, 7);
         auto r = runScan(on, "datasettest_rec1", ds, 18);
@@ -225,6 +297,45 @@ int main()
                 std::printf("  clip %s: %zu samples\n", e.path().filename().c_str(), samples);
                 CHECK(samples > 32000 && samples <= 32000 * 3 + 64);
             }
+        for (auto& e : fs::directory_iterator("datasettest_on/quarantine"))
+            if (e.path().extension() == ".sigmf-meta")
+            {
+                const std::string m = slurp(e.path());
+                std::printf("  meta: window %s, bw6 present=%d box_uncertain=%s\n", m.find("\"abs:window_width_hz\": 25000") != std::string::npos ? "25 kHz" : "?",
+                            m.find("\"abs:bw6_hz\": null") == std::string::npos, m.find("\"abs:box_uncertain\": false") != std::string::npos ? "false" : "true");
+                CHECK(m.find("\"abs:window_width_hz\": 25000") != std::string::npos && m.find("\"abs:capture_profile\": \"VHF_25K\"") != std::string::npos);
+                CHECK(m.find("\"abs:bw6_hz\": null") == std::string::npos);                               // measured on the opening frame
+                if (m.find("\"abs:box_uncertain\": false") != std::string::npos)
+                {
+                    const size_t lo = m.find("\"core:freq_lower_edge\": "), hi = m.find("\"core:freq_upper_edge\": ");
+                    CHECK(lo != std::string::npos && hi != std::string::npos);
+                    if (lo != std::string::npos && hi != std::string::npos)
+                        CHECK(std::atof(m.c_str() + lo + 24) < 118.5e6 && std::atof(m.c_str() + hi + 24) > 118.5e6);   // the carrier is inside its box
+                }
+            }
+    }
+    // 2b. wider window: parameter reaches the clip (profile name, window, sample rate)
+    {
+        SimSource::signals = {{118.500e6, 6.0, 8.0, 2.0, 2}};
+        Config on = c;
+        on.datasetCapture = true;
+        on.datasetWindowKhz = 60;
+        DatasetStore ds;
+        ds.configure("datasettest_win", 1024, 7);
+        runScan(on, "datasettest_rec3", ds, 18);
+        waitFor(ds, 1, 3000);
+        CHECK(ds.stats().written >= 1 && fs::exists("datasettest_win/quarantine"));
+        if (fs::exists("datasettest_win/quarantine"))
+            for (auto& e : fs::directory_iterator("datasettest_win/quarantine"))
+                if (e.path().extension() == ".sigmf-meta")
+                {
+                    const std::string m = slurp(e.path());
+                    CHECK(m.find("\"abs:window_width_hz\": 60000") != std::string::npos && m.find("\"abs:capture_profile\": \"EXP_60K\"") != std::string::npos);
+                    const size_t sr = m.find("\"core:sample_rate\": ");
+                    const double rate = sr == std::string::npos ? 0 : std::atof(m.c_str() + sr + 20);
+                    std::printf("  60 kHz window: iq rate %.0f Hz\n", rate);
+                    CHECK(rate >= 76000 && rate <= 90000);   // 1.28 x window, rounded to a smooth decimation of the SDR rate
+                }
     }
     // 3. speech-like signal: whatever the classifier says, a voice/doubtful recording never produces a clip
     {
@@ -240,7 +351,7 @@ int main()
         std::printf("speech-like: %zu recordings (%zu voice/doubtful), written %llu\n", r.rec, r.voiceOrDoubtful, (unsigned long long)ds.stats().written);
         if (r.rec > 0 && r.voiceOrDoubtful == r.rec) CHECK(ds.stats().written == 0);
     }
-    for (const char* d : {"datasettest_off", "datasettest_on", "datasettest_voice", "datasettest_rec0", "datasettest_rec1", "datasettest_rec2"}) fs::remove_all(d);
+    for (const char* d : {"datasettest_off", "datasettest_on", "datasettest_voice", "datasettest_win", "datasettest_rec3", "datasettest_rec0", "datasettest_rec1", "datasettest_rec2"}) fs::remove_all(d);
     std::printf(failures ? "FAILED\n" : "dataset_test PASS\n");
     return failures ? 1 : 0;
 }

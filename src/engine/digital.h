@@ -13,6 +13,8 @@ struct SpectralShape
 {
     double bw6Hz = -1;   // contiguous width around the peak, 6 dB below it (-1 = not measured)
     double bw15Hz = -1;  // 15 dB below it; -1 when the peak is too weak for that
+    int loBin6 = -1, hiBin6 = -1;   // first/last bin of the -6 dB region (-1 = not measured)
+    bool atEdge6 = false;           // the -6 dB region reaches the usable edge of the scanner window: the width is a lower bound
 };
 
 // rel = level above the noise floor per bin (dB); peak = bin of the maximum; [lo, hi] = usable bins.

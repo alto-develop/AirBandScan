@@ -107,6 +107,7 @@ struct Config
     // Dataset capture (docs/DATASET_SPEC.md): off by default. Per receiver:
     bool   datasetCapture = false;       // keep a decimated IQ clip of reliable non-voice transmissions in the quarantine
     double datasetClipS = 4;             // clip length (seconds)
+    double datasetWindowKhz = 25;        // width of the captured IQ window around the channel (kHz)
     std::vector<FreqRange> datasetNonvoice;   // operator-declared non-voice ranges: capture also when the classifier is unsure
     // Global:
     std::string datasetDir = "dataset";

@@ -106,7 +106,7 @@ std::string isoTime(int64_t ms)
     time_t t = (time_t)(ms / 1000);
     struct tm tmv;
     gmtime_r(&t, &tmv);
-    char b[40];
+    char b[96];
     std::snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min,
                   tmv.tm_sec, (int)(ms % 1000));
     return b;
@@ -135,7 +135,9 @@ DatasetStore::~DatasetStore()
 void DatasetStore::configure(const std::string& dir, double quotaMb, int ttlDays)
 {
     std::lock_guard<std::mutex> lk(mtx_);
-    dir_ = dir;
+    std::error_code ec;
+    const fs::path ab = fs::absolute(dir, ec);   // a relative dataset_dir is resolved once, against the working directory of the process
+    dir_ = ec ? dir : ab.string();
     quotaMb_ = quotaMb;
     ttlDays_ = ttlDays;
 }

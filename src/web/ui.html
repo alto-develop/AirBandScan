@@ -888,10 +888,13 @@ function cardHtml(r, review) {
 let SIG = {types: [], sources: []};
 api("/api/signal_types").then(d => { SIG = d; if (page === "review") loadReview(false); else if (page === "voice") { /* voice page has no type row */ } }).catch(() => {});
 function sigLabel(id) { const t = SIG.types.find(x => x.id === id); return t ? t.label : id; }
+const SIG_FAMILY = {data: "Digital / data signals", voice_mode: "Analogue modes (carrier, tone, no speech)", interference: "Interference", noise: "Noise", unknown: "Unknown"};
 function sigOptions(sel) {
-  let fam = "", h = "";
-  for (const t of SIG.types) { if (t.family !== fam) { if (fam) h += "</optgroup>"; fam = t.family; h += `<optgroup label="${esc(fam)}">`; } h += `<option value="${esc(t.id)}"${t.id === sel ? " selected" : ""}>${esc(t.label)}</option>`; }
-  return h + (fam ? "</optgroup>" : "");
+  const groups = new Map();
+  for (const t of SIG.types) { if (!groups.has(t.family)) groups.set(t.family, []); groups.get(t.family).push(t); }
+  let h = "";
+  for (const [fam, list] of groups) h += `<optgroup label="${esc(SIG_FAMILY[fam] || fam)}">` + list.map(t => `<option value="${esc(t.id)}"${t.id === sel ? " selected" : ""}>${esc(t.label)}</option>`).join("") + "</optgroup>";
+  return h;
 }
 function sigSources(sel) { return SIG.sources.map(s => `<option value="${esc(s)}"${s === (sel || "unknown") ? " selected" : ""}>${s === "unknown" ? "source: unknown" : esc(s)}</option>`).join(""); }
 function cardWire(c, r, review) {

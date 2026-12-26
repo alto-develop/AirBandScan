@@ -95,6 +95,7 @@ const char* deviceTypes()
 void App::setStoreRoots(const Config& c)
 {
     dataset.configure((fs::path(c.datasetDir).is_absolute() ? fs::path(c.datasetDir) : fs::path(c.datasetDir)).string(), c.datasetQuarantineMb, c.datasetQuarantineDays);
+    dataset.setMaxPerFreq(c.datasetMaxPerFreq);
     std::string imgRoot = (fs::path(c.recordingsDir) / "images").string();
     if (images.root() != imgRoot)
     {
@@ -505,7 +506,7 @@ HttpResponse App::route(const HttpRequest& req)
 #endif
         std::strftime(nb, sizeof(nb), "airbandscan_dataset_%Y%m%d-%H%M%S.zip", &tmv);
         const std::filesystem::path ed = std::filesystem::path(dir) / "export";
-        auto r = dataset.exportZip((ed / nb).string(), req.q("noise", "0") == "1");
+        auto r = dataset.exportZip((ed / nb).string(), false);
         if (!r.error.empty()) return HttpResponse::json("{\"ok\":0,\"error\":" + jsonEscape(r.error) + ",\"skipped\":" + std::to_string(r.skipped) + "}", 409);
         std::vector<std::filesystem::path> old;   // keep the last three exports only
         std::error_code ec;
@@ -1182,7 +1183,7 @@ HttpResponse App::route(const HttpRequest& req)
         {
             const DatasetStore::Stats ds = dataset.stats();
             o << "{\"quarantine\":{\"dir\":" << jsonEscape(ds.dir) << ",\"samples\":" << ds.files << ",\"bytes\":" << ds.bytes
-              << ",\"written\":" << ds.written << ",\"dropped\":" << ds.dropped << ",\"purged\":" << ds.purged
+              << ",\"written\":" << ds.written << ",\"skipped_limit\":" << ds.skippedLimit << ",\"dropped\":" << ds.dropped << ",\"purged\":" << ds.purged
               << ",\"expired\":" << ds.expired << ",\"failed\":" << ds.failed << "},\"receivers\":[";
         }
         bool first = true;
@@ -1551,6 +1552,39 @@ HttpResponse App::route(const HttpRequest& req)
     }
 
     // Bulk delete: /api/recordings/delete?kind=other[&before=ms]
+    // Bulk annotation (dataset flow): every non-voice recording of the list that matches the filters. dry=1 only counts.
+    if (p == "/api/recordings/type" && post)
+    {
+        RecordingStore::Query q;
+        q.kind = kindOf(req.q("kind", "other"));
+        q.limit = 1000000;
+        q.freqHz = std::atof(req.q("freq", "0").c_str()) * 1e6;
+        const double fmin = std::atof(req.q("fmin", "0").c_str()) * 1e6, fmax = std::atof(req.q("fmax", "0").c_str()) * 1e6;
+        const std::string t = req.q("t", ""), st = req.q("st", "confirmed"), src = req.q("src", ""), note = req.q("note", "").substr(0, 300);
+        const bool dry = req.q("dry", "0") == "1", overwrite = req.q("overwrite", "0") == "1";
+        if (!dry && t.empty()) return HttpResponse::json("{\"ok\":0,\"error\":\"choose a signal type\"}", 400);
+        if (!t.empty() && !sigtypes::validType(t)) return HttpResponse::json("{\"ok\":0,\"error\":\"unknown signal type\"}", 400);
+        if (!src.empty() && !sigtypes::validSource(src)) return HttpResponse::json("{\"ok\":0,\"error\":\"unknown source\"}", 400);
+        int total = 0;
+        auto items = store.list(q, total);
+        int matched = 0, labelled = 0, skippedVoice = 0, skippedLabelled = 0, clips = 0;
+        for (auto& r : items)
+        {
+            if (fmin > 0 && r.freqHz < fmin) continue;
+            if (fmax > 0 && r.freqHz > fmax) continue;
+            if (r.voice || r.ruleVoice) { ++skippedVoice; continue; }
+            if (!r.sigType.empty() && !overwrite) { ++skippedLabelled; continue; }
+            ++matched;
+            if (dry || matched > 5000) continue;
+            std::string err;
+            if (!store.setSignal(r.id, t, src, note, st, err)) continue;
+            ++labelled;
+            if (dataset.annotate(r.id, t, src, note, st)) ++clips;
+        }
+        return HttpResponse::json("{\"ok\":1,\"matched\":" + std::to_string(matched) + ",\"labelled\":" + std::to_string(labelled) + ",\"clips\":" + std::to_string(clips) +
+                                  ",\"skipped_voice\":" + std::to_string(skippedVoice) + ",\"skipped_labelled\":" + std::to_string(skippedLabelled) + "}");
+    }
+
     if (p == "/api/recordings/delete" && post)
     {
         RecordingStore::Query q;

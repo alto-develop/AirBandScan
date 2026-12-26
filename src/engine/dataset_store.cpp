@@ -180,7 +180,14 @@ void DatasetStore::run()
         if (int d = delayMs_) std::this_thread::sleep_for(std::chrono::milliseconds(d));
         if (have)
         {
-            if (write(c)) ++written_;
+            const int cap = maxPerFreq_;
+            const long key = std::lround(c.freqHz / 1000.0);
+            if (cap > 0)
+            {
+                if (idxDirty_.exchange(false)) rebuildIndex();
+                if (unlabeledPerKhz_[key] >= cap) { ++skippedLimit_; continue; }   // enough unlabeled samples of this channel are waiting
+            }
+            if (write(c)) { ++written_; if (cap > 0) ++unlabeledPerKhz_[key]; }
             else ++failed_;
         }
         if (have || std::chrono::steady_clock::now() - lastSweep > std::chrono::minutes(10))
@@ -268,6 +275,7 @@ bool DatasetStore::write(const DatasetCandidate& c)
 
 int DatasetStore::purge(const std::string& id)
 {
+    idxDirty_ = true;
     std::string safe = id;
     for (char& ch : safe) if (!(std::isalnum((unsigned char)ch) || ch == '-' || ch == '_' || ch == '.')) ch = '_';
     std::string dir;
@@ -320,11 +328,13 @@ bool DatasetStore::annotate(const std::string& id, const std::string& type, cons
     }
     std::error_code ec;
     fs::rename(tmp, p, ec);
+    idxDirty_ = true;
     return !ec;
 }
 
 int DatasetStore::purgeByFreq(double freqHz, double matchHz)
 {
+    idxDirty_ = true;
     int n = 0;
     std::error_code ec;
     std::vector<std::string> ids;
@@ -345,6 +355,8 @@ int DatasetStore::purgeByFreq(double freqHz, double matchHz)
 
 void DatasetStore::sweep()
 {
+    const uint64_t expiredBefore = expired_;
+    struct MarkDirty { std::atomic<bool>& f; std::atomic<uint64_t>& e; uint64_t b; ~MarkDirty() { if (e != b) f = true; } } markDirty{idxDirty_, expired_, expiredBefore};
     std::string dir;
     double quota;
     int ttl;
@@ -536,6 +548,25 @@ std::string csvCell(std::string v)
 }
 }
 
+void DatasetStore::rebuildIndex()
+{
+    unlabeledPerKhz_.clear();
+    std::error_code ec;
+    std::string dir;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        dir = dir_;
+    }
+    if (dir.empty() || !fs::exists(qdir(), ec)) return;
+    for (auto& e : fs::directory_iterator(qdir(), ec))
+        if (e.is_regular_file(ec) && e.path().extension() == ".sigmf-meta")
+        {
+            std::ifstream in(e.path(), std::ios::binary);
+            std::string m((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (metaStr(m, "abs:annotation_state") == "unlabeled") ++unlabeledPerKhz_[std::lround(metaNum(m, "abs:freq_hz") / 1000.0)];
+        }
+}
+
 DatasetStore::ExportResult DatasetStore::exportZip(const std::string& outPath, bool includeUnconfirmedNoise)
 {
     ExportResult res;
@@ -616,7 +647,7 @@ DatasetStore::ExportResult DatasetStore::exportZip(const std::string& outPath, b
 DatasetStore::Stats DatasetStore::stats()
 {
     Stats s;
-    s.written = written_; s.dropped = dropped_; s.purged = purged_; s.expired = expired_; s.failed = failed_;
+    s.skippedLimit = skippedLimit_; s.written = written_; s.dropped = dropped_; s.purged = purged_; s.expired = expired_; s.failed = failed_;
     std::string dir;
     {
         std::lock_guard<std::mutex> lk(mtx_);

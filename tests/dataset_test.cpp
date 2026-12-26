@@ -101,6 +101,34 @@ int main()
         CHECK(outside < -30.0);                  // outside it is rejected
     }
 
+    // ---- dataset_max_per_freq: enough unlabeled clips of a channel -> no more are stored ----
+    {
+        const std::string r3 = "datasettest_limit";
+        fs::remove_all(r3);
+        DatasetStore d;
+        d.configure(r3, 1024, 7);
+        d.setMaxPerFreq(3);
+        auto at = [&](const std::string& id, double f, float seed) { DatasetCandidate c = cand(id, 500, seed); c.freqHz = f; return c; };
+        auto feed = [&](const DatasetCandidate& c) {   // one at a time: the queue is bounded and drops when full
+            const uint64_t n0 = d.stats().written + d.stats().skippedLimit;
+            CHECK(d.submit(DatasetCandidate(c)));
+            for (int i = 0; i < 200 && d.stats().written + d.stats().skippedLimit == n0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        };
+        for (int i = 0; i < 6; ++i) feed(at("a" + std::to_string(i), 127.2170e6, 0.01f * i));   // one channel
+        feed(at("b0", 127.2420e6, 0.5f));                                                          // another channel
+        CHECK(d.stats().written == 4 && d.stats().skippedLimit == 3);
+        // labelling a sample frees nothing (it is no longer unlabeled, so the channel has room again); purging does too
+        CHECK(d.annotate("a0", "comb_interference", "", "", "confirmed"));
+        feed(at("a6", 127.2170e6, 0.9f));
+        CHECK(d.stats().written == 5);
+        feed(at("a7", 127.2170e6, 0.95f));   // 3 unlabeled again (a1, a2, a6)
+        CHECK(d.stats().skippedLimit == 4 && d.stats().written == 5);
+        d.setMaxPerFreq(0);                       // off: everything is stored again
+        feed(at("a8", 127.2170e6, 0.97f));
+        CHECK(d.stats().written == 6);
+        fs::remove_all(r3);
+    }
+
     // ---- shape metadata and the suggested box ----
     {
         const std::string r2 = "datasettest_shape";

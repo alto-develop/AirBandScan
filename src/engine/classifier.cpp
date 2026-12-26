@@ -207,3 +207,39 @@ VoiceVerdict classifyVoice(const std::vector<float>& a, const std::vector<float>
     v.reason = buf;
     return v;
 }
+
+namespace
+{
+struct Biquad
+{
+    double b0, b1, b2, a1, a2, z1 = 0, z2 = 0;
+    static Biquad make(bool high, double fc, double rate)
+    {
+        const double w = 2.0 * M_PI * fc / rate, cs = std::cos(w), al = std::sin(w) / (2.0 * 0.70710678);
+        const double a0 = 1.0 + al;
+        Biquad q;
+        if (high) { q.b0 = (1 + cs) / 2 / a0; q.b1 = -(1 + cs) / a0; q.b2 = (1 + cs) / 2 / a0; }
+        else      { q.b0 = (1 - cs) / 2 / a0; q.b1 = (1 - cs) / a0;  q.b2 = (1 - cs) / 2 / a0; }
+        q.a1 = -2.0 * cs / a0;
+        q.a2 = (1.0 - al) / a0;
+        return q;
+    }
+    double run(double x)
+    {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+}
+
+VoiceVerdict classifyVoiceSpeechBand(const std::vector<float>& a, const std::vector<float>& carrier, double threshold)
+{
+    Biquad hp = Biquad::make(true, 120.0, kRate), lp = Biquad::make(false, 1100.0, kRate);
+    std::vector<float> f(a.size());
+    for (size_t i = 0; i < a.size(); ++i) f[i] = (float)lp.run(hp.run(a[i]));
+    VoiceVerdict v = classifyVoice(f, carrier, threshold);
+    if (v.voice) v.reason = "voice in the speech band 120-1100 Hz (noisy audio); " + v.reason;
+    return v;
+}

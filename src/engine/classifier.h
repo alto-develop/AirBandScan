@@ -34,3 +34,9 @@ struct VoiceVerdict
 // down (before/after the transmission) are left out of the analysis.
 VoiceVerdict classifyVoice(const std::vector<float>& audio8k, const std::vector<float>& carrier,
                            double threshold);
+
+// Same decision, but the pitch analysis sees only the speech band (120-1100 Hz: two Butterworth biquads). Speech buried in
+// broadband noise (SNR a few dB, weak AM modulation under a strong carrier) fails the full-band pitch test but is clearly
+// periodic in this band, while white noise, tones, FSK and hum stay below the threshold. Used only as a second opinion for
+// recordings the normal classifier called "not voice" (config voice_band_filter, per receiver, off by default).
+VoiceVerdict classifyVoiceSpeechBand(const std::vector<float>& audio8k, const std::vector<float>& carrier, double threshold);

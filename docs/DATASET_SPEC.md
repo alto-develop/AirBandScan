@@ -181,7 +181,7 @@ interference kinds, `plain_noise` as a negative sample, `unknown_signal`), an op
 *Not decoded* has an **Export dataset** button (`POST /api/dataset/export`, download from `/dataset/export/<name>.zip`;
 the last three exports are kept in `<dataset_dir>/export/`). The ZIP (stored, no compression) holds only clips whose
 type a person **confirmed**: `iq/<sample_id>.sigmf-data` + `.sigmf-meta`, `manifest.json`, `manifest.csv`, `README.txt`.
-Unlabeled and rejected clips are skipped. `?noise=1` also includes unlabeled clips that are explicitly `plain_noise`.
+Unlabeled and rejected clips are skipped. 
 
 * `global_class_id` comes from the URH registry `urh_rf_classes 1.0.0` (ids 0-11: wefax, cw, usb, lsb, am, nfm, psk, ft8,
   cis12, cis36, cis112, stanag); other types (interference, other digital, noise) are `null` until the registry assigns ids.
@@ -207,6 +207,14 @@ scanner frame that opened it, so later hops do not change it):
   edges and the margin (one scanner bin). It is only a suggestion for annotation, never ground truth. **No annotation is
   written when the box is uncertain.** Normalised YOLO coordinates are not stored: they depend on the future geometry profile.
 * Old clips without these fields still load, annotate and export (`box_uncertain` reads as true).
+
+## 7d. Capture limits and bulk labelling (implemented)
+
+* `dataset_max_per_freq` (global, default 5, 0 = off): the writer does not store another clip of a channel (frequency rounded to
+  1 kHz) while that many **unlabeled** clips of it are waiting. Confirming, rejecting, purging or expiry frees room. Counted as
+  `skipped_limit` in `/api/dataset`. `dataset_quarantine_mb` / `dataset_quarantine_days` stay the overall limits.
+* `POST /api/recordings/type?kind=other|review&fmin=&fmax=&freq=&t=&src=&st=&dry=1`: labels every matching non-voice recording of the
+  list (voice and already labelled ones are skipped unless `overwrite=1`; at most 5000 per call). `dry=1` only counts.
 
 ## 8. Order of work
 

@@ -66,6 +66,39 @@ int main()
     VoiceVerdict shortOne = run(std::vector<float>(100, 0.f));
     CHECK(shortOne.hfRatio < 0 && shortOne.flatness < 0);   // too short: not measured
 
+    // ---- speech buried in broadband noise: the full-band pitch test misses it, the speech-band second opinion finds it ----
+    {
+        std::vector<float> sp8 = speech(6), nz = noise(6, 0.15);
+        std::vector<float> noisy(sp8.size());
+        for (size_t i = 0; i < noisy.size(); ++i) noisy[i] = sp8[i] + nz[i];
+        std::vector<float> car(noisy.size(), 1.0f);
+        VoiceVerdict plain = classifyVoice(noisy, car, thr), band = classifyVoiceSpeechBand(noisy, car, thr);
+        std::printf("noisy speech: plain voice=%d score=%.2f voiced=%.2f | speech band voice=%d score=%.2f voiced=%.2f\n", plain.voice, plain.score, plain.voicedFrac, band.voice, band.score, band.voicedFrac);
+        CHECK(!plain.voice && band.voice && band.score > plain.score);
+        // the second opinion must not turn noise, tones, FSK data, hum or a dead carrier into speech
+        std::vector<float> fsk(kRate * 6), hum(kRate * 6);
+        for (size_t i = 0; i < fsk.size(); ++i)
+        {
+            static double ph = 0;
+            ph += 2 * M_PI * (((i / 6) % 2) ? 2400.0 : 1200.0) / kRate;   // 1200 baud, 1200/2400 Hz
+            fsk[i] = (float)(0.2 * std::sin(ph));
+            double h = 0;
+            for (int k = 1; k <= 5; ++k) h += 0.05 * std::sin(2 * M_PI * 100.0 * k * (double)i / kRate);
+            hum[i] = (float)h;
+        }
+        auto n2 = noise(6, 0.15);
+        for (const auto* sig : {&n2, &fsk, &hum})
+        {
+            VoiceVerdict w = classifyVoiceSpeechBand(*sig, std::vector<float>(sig->size(), 1.0f), thr);
+            std::printf("  control: voice=%d score=%.2f\n", w.voice, w.score);
+            CHECK(!w.voice && w.score < 0.30);
+        }
+        VoiceVerdict tw = classifyVoiceSpeechBand(tone(30, 1000, 0.3), std::vector<float>(30 * kRate, 1.0f), thr);
+        CHECK(!tw.voice);
+        // clean speech is still speech
+        CHECK(classifyVoiceSpeechBand(sp8, car, thr).voice);
+    }
+
     std::printf(failures ? "FAILED\n" : "PASS\n");
     return failures ? 1 : 0;
 }

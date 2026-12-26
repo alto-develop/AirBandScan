@@ -756,7 +756,16 @@ Voice and doubtful recordings are never written to disk. The only exception is t
 marked as voice, and expire after `dataset_quarantine_days` (7) or when `dataset_quarantine_mb` (1024) is exceeded.
 Writing is done by a background thread with a bounded queue: a slow disk drops clips, it never delays the scanner.
 Confirm the type of a clip in *Not decoded* / *To review* (Signal type + Confirm), then **Export dataset** downloads a ZIP of the
-confirmed clips (SigMF + manifest). Statistics: `GET /api/dataset`. Details: `docs/DATASET_SPEC.md`.
+confirmed clips (SigMF + manifest). `dataset_max_per_freq` (global, default 5, 0 = off) stops storing a channel once that many unlabeled clips of it wait in the
+quarantine, so one spur cannot fill the quota. *Not decoded* / *To review* have "Label many at once" (frequency range + type).
+Statistics: `GET /api/dataset`. Details: `docs/DATASET_SPEC.md`.
+
+## Speech-band second opinion (off by default)
+
+Speech buried in broadband noise (a strong carrier with weak AM modulation, SNR a few dB) often fails the full-band pitch test and
+lands in *To review* or *Not decoded*. Per receiver `voice_band_filter = 1` re-checks recordings that were called "not voice"
+on the 120-1100 Hz speech band only and adopts the result when it scores higher. White noise, tones, FSK data and hum stay
+non-voice in the tests (`classifier_test`).
 
 ## License
 

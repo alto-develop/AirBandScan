@@ -287,6 +287,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
           </div>
         </div>
         <div class="pbody">
+          <div class="bulk" id="oBulk"></div>
           <div class="cards" id="oList"></div>
           <div class="more" id="oMore" hidden><button class="btn">Load more</button></div>
         </div>
@@ -303,6 +304,7 @@ table.ft th.sorted.desc::after{content:" ▼"}
         <div class="tools"><label>Frequency <select id="rFreq"><option value="">All</option></select></label></div>
       </div>
       <div class="pbody">
+          <div class="bulk" id="rBulk"></div>
         <div class="sub" style="margin-bottom:10px">Signals the classifier is unsure about, best score first.
           Keys: <span class="kbd">J</span>/<span class="kbd">K</span> next / previous · <span class="kbd">Space</span> play ·
           <span class="kbd">V</span> voice · <span class="kbd">X</span> not voice · <span class="kbd">D</span> delete · <span class="kbd">S</span> keep · <span class="kbd">I</span> ignore frequency</div>
@@ -932,6 +934,33 @@ async function loadOther(reset) {
   syncPlayer();
 }
 $("#oMore").querySelector("button").onclick = () => { oLimit += 30; loadOther(false); };
+function renderBulk(host, kind, freqSel, reload) {
+  host.innerHTML = `<details><summary>Label many at once (dataset)</summary>
+    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">
+      <label>From <input class="bf" size="8" placeholder="MHz"></label><label>to <input class="bt" size="8" placeholder="MHz"></label>
+      <select class="bsig"></select><select class="bsrc"></select>
+      <button class="btn sm bgo">Label all matching</button></div>
+    <div class="hint" style="font-size:12px;opacity:.75">Applies to every recording of this list in the range (and the Frequency filter above), not only the visible cards.
+    Voice and already labelled recordings are skipped. Nothing is changed in voice/ignore/keep decisions.</div></details>`;
+  const det = host.querySelector("details");
+  det.ontoggle = () => { if (!det.open) return;
+    host.querySelector(".bsig").innerHTML = '<option value="">Signal type…</option>' + sigOptions("");
+    host.querySelector(".bsrc").innerHTML = sigSources("unknown"); };
+  host.querySelector(".bgo").onclick = async () => {
+    const t = host.querySelector(".bsig").value; if (!t) { toast("Choose a signal type first"); return; }
+    const qs = `kind=${kind}&t=${encodeURIComponent(t)}&src=${encodeURIComponent(host.querySelector(".bsrc").value)}` +
+      (host.querySelector(".bf").value ? "&fmin=" + encodeURIComponent(host.querySelector(".bf").value) : "") +
+      (host.querySelector(".bt").value ? "&fmax=" + encodeURIComponent(host.querySelector(".bt").value) : "") +
+      ($(freqSel).value ? "&freq=" + encodeURIComponent($(freqSel).value) : "");
+    const d = await post(`/api/recordings/type?${qs}&dry=1`);
+    if (!d.ok) { toast(d.error || "Failed"); return; }
+    if (!d.matched) { toast("Nothing to label (" + d.skipped_voice + " voice, " + d.skipped_labelled + " already labelled skipped)"); return; }
+    if (!confirm(`Label ${d.matched} recording(s) as "${sigLabel(t)}"?\nSkipped: ${d.skipped_voice} voice, ${d.skipped_labelled} already labelled.`)) return;
+    const x = await post(`/api/recordings/type?${qs}`);
+    toast(`${x.labelled} labelled` + (x.clips ? `, ${x.clips} with an IQ clip` : "")); reload(true); pollStatus(); };
+}
+renderBulk($("#oBulk"), "other", "#oFreq", loadOther);
+renderBulk($("#rBulk"), "review", "#rFreq", loadReview);
 $("#exportDs").onclick = async () => {
   const x = await post("/api/dataset/export");
   if (x.ok) { toast(x.samples + " confirmed sample(s) exported"); location.href = x.url; } else toast(x.error || "Export failed"); };
@@ -1202,7 +1231,7 @@ function devVisibility() { const dv = $("#fDevice").value; document.querySelecto
   document.querySelectorAll(".dev-wav").forEach(e => e.style.display = dv === "wav" ? "" : "none");
   const rs = $("#fRate"), cur = rs.value || (cfgLoaded && cfgLoaded.sample_rate); rs.innerHTML = (RATES[dv] || []).map(r => `<option value="${r}">${(r / 1e6).toFixed(3)} MS/s</option>`).join("");
   if ([...rs.options].some(o => o.value == cur)) rs.value = cur; else if (DEF_RATE[dv]) rs.value = DEF_RATE[dv]; else if (rs.options.length) rs.value = rs.options[Math.min(4, rs.options.length - 1)].value; }
-const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "exports_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "dataset_dir", "dataset_quarantine_mb", "dataset_quarantine_days", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "telegram_proxy", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
+const GLOBAL_KEYS = new Set(["recordings_dir", "lists_dir", "exports_dir", "retention_days", "max_storage_gb", "run_mode", "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz", "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "dataset_dir", "dataset_quarantine_mb", "dataset_quarantine_days", "dataset_max_per_freq", "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists", "telegram_min_score", "telegram_min_duration_s", "telegram_per_min", "telegram_image", "telegram_api_url", "telegram_proxy", "icecast_enabled", "icecast_host", "icecast_port", "icecast_mount", "icecast_user", "icecast_password", "icecast_name", "icecast_bitrate", "icecast_mode", "icecast_lists"]);
 const rxKeys = () => Object.keys(cfgLoaded || {}).filter(k => !GLOBAL_KEYS.has(k)).sort().map(k => `<option value="${k}">${k}${k === "ppm" ? " (frequency correction)" : ""}</option>`).join("");
 $("#rxList").onchange = e => { const s = e.target; if (!s.dataset.addkey || !s.value) return; const ta = s.closest(".rxbox").querySelector("textarea"), k = s.value;
   if (!new RegExp("^\\s*" + k + "\\s*=", "m").test(ta.value)) ta.value = ta.value.replace(/\n*$/, "\n") + k + " = " + (cfgLoaded[k] ?? "") + "\n";

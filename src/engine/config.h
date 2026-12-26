@@ -112,12 +112,14 @@ struct Config
     // Global:
     std::string datasetDir = "dataset";
     double datasetQuarantineMb = 1024;
+    int    datasetMaxPerFreq = 5;        // global: unlabeled clips of one channel (1 kHz) kept in the quarantine; more are not stored (0 = no limit)
     int    datasetQuarantineDays = 7;
     bool   datasetBench = false;         // per receiver, prototype: a side listener decimates the raw IQ to measure its cost (writes nothing)
     bool   ignoreSkirt = false;          // global, opt-in (needs ignore_wideband): neighbouring paused zones merge into one wide "skirt" (spur comb of a strong carrier, TV sound)
     double skirtMergeKhz = 100;          // zones whose edges are at most this far apart are merged
     double skirtMaxKhz = 250;            // largest half-width of a merged skirt
     double widebandMaxPeakDb = 12;       // only detections this weak (dB above noise) are swallowed; a strong call always gets through
+    bool   voiceBandFilter = false;      // per receiver: second opinion on the 120-1100 Hz speech band for recordings the classifier called "not voice"
     bool   ruleVoiceNeedsSpeech = false; // per receiver: a frequency rule `voice` does not make a recording voice when the VAD found no speech in it at all
     int    wavDays = 0;      // with keep: drop the WAV of voice recordings older than this many days (0 = never)
     // ---- Telegram notifications (global) ----

@@ -287,6 +287,11 @@ void Channel::finish()
     }
 
     VoiceVerdict v = classifyVoice(audio, carrier, cfg_.voiceThreshold);
+    if (cfg_.voiceBandFilter && !v.voice)
+    {
+        VoiceVerdict w = classifyVoiceSpeechBand(audio, carrier, cfg_.voiceThreshold);
+        if (w.score > v.score) { v.score = w.score; v.voicedFrac = w.voicedFrac; v.reason = w.reason; v.voice = w.voice; }
+    }
     std::string vadErr;
     VadResult vad;
     if (VadEngine* ve = vadEngineFor(cfg_.vadEngine, vadErr)) vad = ve->analyse(audio, carrier);

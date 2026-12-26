@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -39,7 +40,7 @@ class DatasetStore
 public:
     struct Stats
     {
-        uint64_t written = 0, dropped = 0, purged = 0, expired = 0, failed = 0;
+        uint64_t written = 0, dropped = 0, purged = 0, expired = 0, failed = 0, skippedLimit = 0;
         uint64_t files = 0, bytes = 0;
         std::string dir;
     };
@@ -66,6 +67,7 @@ public:
 
 private:
     void run();
+    void rebuildIndex();
     bool write(const DatasetCandidate& c);
     std::string qdir() const;
 
@@ -79,6 +81,12 @@ private:
     int ttlDays_ = 7;
     std::atomic<uint64_t> written_{0}, dropped_{0}, purged_{0}, expired_{0}, failed_{0};
     std::atomic<int> delayMs_{0};
+    std::atomic<int> maxPerFreq_{0};          // 0 = no limit
+    std::atomic<bool> idxDirty_{true};        // unlabeled clips per channel must be recounted
+    std::atomic<uint64_t> skippedLimit_{0};
+    std::map<long, int> unlabeledPerKhz_;     // writer thread only
 public:
     void setTestDelayMs(int ms) { delayMs_ = ms; }
+    // Do not store another clip of a channel (rounded to 1 kHz) while this many UNLABELED clips of it are waiting. 0 = off.
+    void setMaxPerFreq(int n) { maxPerFreq_ = n < 0 ? 0 : n; idxDirty_ = true; }
 };

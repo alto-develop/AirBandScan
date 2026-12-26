@@ -942,9 +942,10 @@ function renderBulk(host, kind, freqSel, reload) {
     <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">
       <label>From <input class="bf" size="8" placeholder="MHz"></label><label>to <input class="bt" size="8" placeholder="MHz"></label>
       <select class="bsig"></select><select class="bsrc"></select>
+      <label title="Also change recordings that already have a type. Voice is still skipped."><input type="checkbox" class="bow"> overwrite already labelled</label>
       <button class="btn sm bgo">Label all matching</button></div>
     <div class="hint" style="font-size:12px;opacity:.75">Applies to every recording of this list in the range (and the Frequency filter above), not only the visible cards.
-    Voice and already labelled recordings are skipped. Nothing is changed in voice/ignore/keep decisions.</div></details>`;
+    Voice is always skipped; already labelled recordings are skipped unless "overwrite" is ticked. Nothing is changed in voice/ignore/keep decisions.</div></details>`;
   const det = host.querySelector("details");
   det.ontoggle = () => { if (!det.open) return;
     host.querySelector(".bsig").innerHTML = '<option value="">Signal type…</option>' + sigOptions("");
@@ -954,11 +955,13 @@ function renderBulk(host, kind, freqSel, reload) {
     const qs = `kind=${kind}&t=${encodeURIComponent(t)}&src=${encodeURIComponent(host.querySelector(".bsrc").value)}` +
       (host.querySelector(".bf").value ? "&fmin=" + encodeURIComponent(host.querySelector(".bf").value) : "") +
       (host.querySelector(".bt").value ? "&fmax=" + encodeURIComponent(host.querySelector(".bt").value) : "") +
-      ($(freqSel).value ? "&freq=" + encodeURIComponent($(freqSel).value) : "");
+      ($(freqSel).value ? "&freq=" + encodeURIComponent($(freqSel).value) : "") +
+      (host.querySelector(".bow").checked ? "&overwrite=1" : "");
+    const ow = host.querySelector(".bow").checked;
     const d = await post(`/api/recordings/type?${qs}&dry=1`);
     if (!d.ok) { toast(d.error || "Failed"); return; }
     if (!d.matched) { toast("Nothing to label (" + d.skipped_voice + " voice, " + d.skipped_labelled + " already labelled skipped)"); return; }
-    if (!confirm(`Label ${d.matched} recording(s) as "${sigLabel(t)}"?\nSkipped: ${d.skipped_voice} voice, ${d.skipped_labelled} already labelled.`)) return;
+    if (!confirm(`Label ${d.matched} recording(s) as "${sigLabel(t)}"?` + (ow ? "\nAlready labelled ones will be OVERWRITTEN." : "") + `\nSkipped: ${d.skipped_voice} voice, ${d.skipped_labelled} already labelled.`)) return;
     const x = await post(`/api/recordings/type?${qs}`);
     toast(`${x.labelled} labelled` + (x.clips ? `, ${x.clips} with an IQ clip` : "")); reload(true); pollStatus(); };
 }

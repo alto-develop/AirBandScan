@@ -222,7 +222,7 @@ scanner frame that opened it, so later hops do not change it):
   1 kHz) while that many **unlabeled** clips of it are waiting. Confirming, rejecting, purging or expiry frees room. Counted as
   `skipped_limit` in `/api/dataset`. `dataset_quarantine_mb` / `dataset_quarantine_days` stay the overall limits.
 * `POST /api/recordings/type?kind=other|review&fmin=&fmax=&freq=&t=&src=&st=&dry=1`: labels every matching non-voice recording of the
-  list (voice and already labelled ones are skipped unless `overwrite=1`; at most 5000 per call). `dry=1` only counts.
+  list (voice and already labelled ones are skipped unless `overwrite=1`; at most 5000 per call). `dry=1` only counts. The web panel has an "overwrite already labelled" checkbox (sets `overwrite=1`); a clip already in quarantine gets its annotation rewritten too. Voice is never overwritten.
 
 ## 8. Order of work
 

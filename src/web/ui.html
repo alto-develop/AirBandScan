@@ -160,6 +160,8 @@ canvas.const{display:block;width:100%;aspect-ratio:1;background:var(--spec-bg);b
 .banner{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:10px 14px;margin-bottom:14px;display:none}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20}
 .toast.on{opacity:.95}
+.toast.undo{pointer-events:auto}
+.toast button{margin-left:10px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:5px;padding:1px 8px;font-size:12px;cursor:pointer}
 
 @media (max-width:760px){
   .rec{grid-template-columns:40px 1fr auto;grid-template-areas:"p t f" "w w w" "a a a";row-gap:8px}
@@ -288,6 +290,10 @@ table.ft th.sorted.desc::after{content:" ▼"}
         </div>
         <div class="pbody">
           <div class="bulk" id="oBulk"></div>
+          <div class="sub" style="margin-bottom:10px">Keys: <span class="kbd">J</span>/<span class="kbd">K</span> next / previous · <span class="kbd">Space</span> play ·
+            <span class="kbd">I</span> ignore frequency (<span class="kbd">Shift+I</span> also delete its recordings) · <span class="kbd">D</span> delete · <span class="kbd">S</span> keep ·
+            <span class="kbd">1</span> comb · <span class="kbd">2</span> spur carrier · <span class="kbd">3</span> wideband noise · <span class="kbd">4</span> CW · <span class="kbd">5</span> unknown ·
+            <span class="kbd">U</span> undo</div>
           <div class="cards" id="oList"></div>
           <div class="more" id="oMore" hidden><button class="btn">Load more</button></div>
         </div>
@@ -657,6 +663,7 @@ function fitCanvas(c) { const r = c.getBoundingClientRect(), d = devicePixelRati
 // ---------- router ----------
 let page = "voice";
 function route() {
+  flushUndo();
   page = (location.hash || "#voice").slice(1);
   if (!["voice", "review", "freqs", "spectrum", "digital", "adsb", "sat", "settings"].includes(page)) page = "voice";
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("on", p.id === "page-" + page));
@@ -862,7 +869,20 @@ async function loadVoice(reset) {
   $("#autoPlay").onchange = e => { try { localStorage.setItem("airbandscan-autoplay", e.target.checked ? "1" : "0"); } catch (x) {} }; })();
 
 // ---------- cards: "not decoded" and "to review" ----------
-let oItems = [], oLimit = 30, rItems = [], rPage = 0, rSel = 0;
+let oItems = [], oLimit = 30, rItems = [], rPage = 0, rSel = 0, oSel = 0;
+const pendingDel = new Set();      // recordings hidden by a keyboard delete, removed for real when the Undo window closes
+let undoState = null;              // {undo, commit, timer}
+function undoToast(msg, undo, commit) {
+  flushUndo();
+  const t = $("#toast"); t.textContent = msg + " "; t.classList.add("on", "undo");
+  const b = document.createElement("button"); b.textContent = "Undo (U)"; b.onclick = runUndo; t.append(b);
+  clearTimeout(toast.h);
+  undoState = {undo, commit, timer: setTimeout(flushUndo, 6000)};
+}
+function closeUndoToast() { const t = $("#toast"); t.classList.remove("on", "undo"); }
+function flushUndo() { if (!undoState) return; const u = undoState; undoState = null; clearTimeout(u.timer); closeUndoToast(); if (u.commit) u.commit(); }
+function runUndo() { if (!undoState) return; const u = undoState; undoState = null; clearTimeout(u.timer); closeUndoToast(); u.undo(); toast("Undone"); }
+addEventListener("beforeunload", () => { if (undoState && undoState.commit) undoState.commit(true); });
 function cardHtml(r, review) {
   return `<div class="spg"><canvas></canvas><span class="ax mono"></span><div class="prog"></div></div>
       <div class="info">
@@ -922,7 +942,7 @@ async function loadOther(reset) {
   if (reset) oLimit = 30;
   const f = $("#oFreq").value;
   const d = await api(`/api/recordings?kind=other&limit=${oLimit}` + (f ? "&freq=" + f : ""));
-  oItems = d.items;
+  oItems = d.items.filter(r => !pendingDel.has(r.id));
   $("#oTotal").textContent = d.total ? d.total + " total" : "";
   $("#oMore").hidden = d.items.length >= d.total;
   const list = $("#oList");
@@ -931,11 +951,62 @@ async function loadOther(reset) {
   for (const r of oItems) {
     const c = el("div", "card"); c.dataset.rec = r.id; c.innerHTML = cardHtml(r, false);
     const sp = cardWire(c, r, false);
+    c.addEventListener("click", e => { if (e.target.closest("button,select,input,canvas")) return; oSel = [...list.children].indexOf(c); markSelO(false); });
     list.append(c); // must be in the DOM before drawing (canvas is sized from layout)
     drawSpg(r.id, sp.querySelector("canvas"), sp.querySelector(".ax"));
   }
+  oSel = Math.max(0, Math.min(oSel, oItems.length - 1)); markSelO(false);
   syncPlayer();
 }
+function markSelO(scroll) {
+  [...$("#oList").children].forEach((c, i) => c.classList.toggle("sel", i === oSel));
+  const c = $("#oList").children[oSel]; if (c && scroll) c.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+// Keyboard actions on Spectrum & undecoded. Delete and ignore take effect at once on screen, can be undone for 6 s.
+const O_KEYS = {"1": "comb_interference", "2": "spur_carrier", "3": "wideband_noise", "4": "cw", "5": "unknown_signal"};
+async function oDelete(r) {
+  if (r.k && !confirm("This recording is marked Keep. Delete it?")) return;
+  if (playingId === r.id) { player.pause(); playingId = null; }
+  pendingDel.add(r.id); oItems = oItems.filter(x => x.id !== r.id);
+  const c = $("#oList").querySelector(`[data-rec="${r.id}"]`); if (c) c.remove();
+  oSel = Math.max(0, Math.min(oSel, oItems.length - 1)); markSelO(true);
+  const real = async keep => { if (keep) fetch(`/api/rec/${r.id}/delete`, {method: "POST", keepalive: true}); else await post(`/api/rec/${r.id}/delete`); pendingDel.delete(r.id); if (!keep) pollStatus(); };
+  undoToast("Deleted " + fmtF(r.f) + " MHz.", () => { pendingDel.delete(r.id); loadOther(false); }, real);
+}
+async function oIgnore(r, purge) {
+  if (purge && !confirm("Ignore " + fmtF(r.f) + " MHz and DELETE all its recordings (Keep ones stay)?")) return;
+  const f = (r.f / 1e6).toFixed(5);
+  const x = await post(`/api/freq/rule?f=${f}&rule=ignore${purge ? "&purge=1" : ""}`);
+  if (!x.ok) { toast(x.error || "Failed"); return; }
+  pollStatus();
+  const msg = "Ignored " + fmtF(r.f) + " MHz" + (purge ? " · " + x.changed + " deleted" : "") + ".";
+  if (purge) toast(msg + " (cannot be undone)");
+  else undoToast(msg, async () => { await post(`/api/freq/rule?f=${f}&rule=auto`); pollStatus(); }, null);
+}
+async function oLabel(r, t) {
+  if (r.v || r.rv) { toast("Voice cannot get a signal type"); return; }
+  const c = $("#oList").children[oSel], srcSel = c && c.querySelector(".sigsrc");
+  const x = await post(`/api/rec/${r.id}/type?t=${encodeURIComponent(t)}&st=confirmed&src=${encodeURIComponent(srcSel ? srcSel.value : "unknown")}`);
+  toast(x.ok ? sigLabel(t) + " saved" + (x.clip ? "" : " (no IQ clip stored)") : x.error);
+  if (x.ok) { oSel = Math.min(oItems.length - 1, oSel + 1); await loadOther(false); markSelO(true); }
+}
+addEventListener("keydown", e => {
+  if (page !== "spectrum" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === "u") { if (!undoState) return; runUndo(); e.preventDefault(); return; }
+  const r = oItems[oSel];
+  if (!r && !["j", "k"].includes(k)) return;
+  const act = a => { const b = $("#oList").children[oSel]; const x = b && b.querySelector(`[data-act="${a}"]`); if (x) x.click(); };
+  if (k === "j") { oSel = Math.min(oItems.length - 1, oSel + 1); markSelO(true); }
+  else if (k === "k") { oSel = Math.max(0, oSel - 1); markSelO(true); }
+  else if (k === " ") playRec(r.id);
+  else if (k === "s") act("keep");
+  else if (k === "d") oDelete(r);
+  else if (k === "i") oIgnore(r, e.shiftKey);
+  else if (O_KEYS[e.key]) oLabel(r, O_KEYS[e.key]);
+  else return;
+  e.preventDefault();
+});
 $("#oMore").querySelector("button").onclick = () => { oLimit += 30; loadOther(false); };
 function renderBulk(host, kind, freqSel, reload) {
   host.innerHTML = `<details><summary>Label many at once (dataset)</summary>

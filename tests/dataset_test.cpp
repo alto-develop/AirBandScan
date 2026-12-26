@@ -129,6 +129,53 @@ int main()
         fs::remove_all(r3);
     }
 
+    // ---- occupied band measured on the clip itself ----
+    {
+        const double R = 32000, W = 25000;
+        auto mk = [&](std::vector<double> tones, double noise, size_t n = 32000 * 4) {
+            std::vector<std::complex<float>> v(n);
+            unsigned s = 12345;
+            auto rnd = [&]() { s = s * 1664525u + 1013904223u; return (double)(s >> 8) / (double)(1 << 24) - 0.5; };
+            for (size_t i = 0; i < n; ++i)
+            {
+                std::complex<double> x(noise * rnd() * 3.4, noise * rnd() * 3.4);
+                for (double f : tones) x += std::polar(0.3, 2 * M_PI * f * (double)i / R);
+                v[i] = std::complex<float>((float)x.real(), (float)x.imag());
+            }
+            return v;
+        };
+        auto one = measureOccupiedBand(mk({3000}, 0.05), R, W);
+        std::printf("tone +3 kHz: valid=%d [%.0f, %.0f] over floor %.1f dB atEdge=%d\n", one.valid, one.lowHz, one.highHz, one.peakOverFloorDb, one.atEdge);
+        CHECK(one.valid && one.lowHz > 2800 && one.highHz < 3200 && !one.atEdge);
+        std::vector<double> comb;
+        for (int k = -10; k <= 10; ++k) comb.push_back(k * 1000.0);
+        auto cm = measureOccupiedBand(mk(comb, 0.05), R, W);
+        std::printf("comb +-10 kHz: valid=%d [%.0f, %.0f] atEdge=%d\n", cm.valid, cm.lowHz, cm.highHz, cm.atEdge);
+        CHECK(cm.valid && cm.atEdge && cm.lowHz < -9500 && cm.highHz > 9500);
+        auto two = measureOccupiedBand(mk({4500, -11000}, 0.05), R, W);
+        CHECK(two.valid && two.atEdge);                                          // a line near the window edge: the box would be unreliable
+        auto nz = measureOccupiedBand(mk({}, 0.05), R, W);
+        CHECK(!nz.valid && nz.reason == "not_above_noise");
+        CHECK(!measureOccupiedBand(mk({3000}, 0.05, 2000), R, W).valid);         // too short
+        // through write(): a +3 kHz tone gets a box around window centre + 3 kHz from the clip itself, with no scanner measurement
+        const std::string r4 = "datasettest_occ";
+        fs::remove_all(r4);
+        DatasetStore d;
+        d.configure(r4, 1024, 7);
+        DatasetCandidate c = cand("occ", 0);
+        c.iq = mk({3000}, 0.05); c.windowCenterHz = 125.4833e6; c.windowWidthHz = W;
+        CHECK(d.submit(std::move(c)));
+        CHECK(waitFor(d, 1));
+        const std::string m = slurp(fs::path(r4) / "quarantine" / "occ.sigmf-meta");
+        CHECK(m.find("\"abs:measured_from\": \"clip_psd\"") != std::string::npos && m.find("\"abs:box_uncertain\": false") != std::string::npos);
+        const size_t lo = m.find("\"core:freq_lower_edge\": "), hi = m.find("\"core:freq_upper_edge\": ");
+        CHECK(lo != std::string::npos && hi != std::string::npos);
+        if (lo != std::string::npos && hi != std::string::npos)
+            CHECK(std::atof(m.c_str() + lo + 24) < 125.4863e6 && std::atof(m.c_str() + lo + 24) > 125.4858e6 && std::atof(m.c_str() + hi + 24) > 125.4863e6 && std::atof(m.c_str() + hi + 24) < 125.4868e6);
+        CHECK(m.find("\"abs:box_source\": \"clip_psd\"") != std::string::npos);
+        fs::remove_all(r4);
+    }
+
     // ---- shape metadata and the suggested box ----
     {
         const std::string r2 = "datasettest_shape";

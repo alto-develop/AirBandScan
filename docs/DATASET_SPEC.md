@@ -202,6 +202,14 @@ scanner frame that opened it, so later hops do not change it):
 * `abs:touches_window_edge` (measured box + one-bin margin reaches the capture window edge, or the -6 dB region reached the
   scanner window edge), `abs:box_uncertain` and `abs:box_uncertain_reason`
   (`not_measured | touches_capture_window_edge | touches_scanner_window_edge`).
+* **Primary measurement is made on the clip itself** (`abs:measured_from = clip_psd`): Welch spectrum of the whole clip, the extent of all
+  frequencies >= 6 dB above the noise floor (median of the usable part of the window, 0.45 x width), `abs:occupied_bw_hz`,
+  `abs:occupied_peak_over_floor_db`. The first real export (28 clips) showed that the opening-frame measurement below was
+  `not_measured` for every weak interferer (peak 6-8 dB at open, the scanner needs >= 8), so it is only a fallback now. A band
+  that reaches within 12% of the window width of the edge counts as cut by the window (`touches_capture_window_edge`): this
+  catches the 1 kHz combs that fill the whole 25 kHz window. A spectrum averaged over the whole clip is widened by short
+  broadband clicks, and a wandering carrier smears below the threshold (`occupied_reason = not_above_noise`): both stay uncertain
+  or get a person's correction.
 * A SigMF annotation with **absolute** `core:freq_lower_edge`/`core:freq_upper_edge` (Hz) and the whole clip in time
   (`core:sample_start 0`, `core:sample_count`), `abs:box_source = scanner_bw6`, `abs:box_confirmed = false`, the raw measured
   edges and the margin (one scanner bin). It is only a suggestion for annotation, never ground truth. **No annotation is

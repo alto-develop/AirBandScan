@@ -35,6 +35,18 @@ struct DatasetCandidate
     std::vector<std::complex<float>> iq;
 };
 
+// Occupied band of a clip, measured on the clip itself (averaged power spectrum): the extent of all frequencies that stay at least
+// 6 dB above the noise floor. Offsets are relative to the window centre. Needs no signal at the moment the transmission opened.
+struct OccupiedBand
+{
+    bool valid = false;
+    std::string reason;            // when not valid: clip_too_short | not_above_noise
+    double lowHz = 0, highHz = 0;  // relative to the centre of the capture window
+    double peakOverFloorDb = 0;
+    bool atEdge = false;           // the extent reaches the usable edge of the window: the real signal may be wider
+};
+OccupiedBand measureOccupiedBand(const std::vector<std::complex<float>>& iq, double rateHz, double windowWidthHz);
+
 class DatasetStore
 {
 public:

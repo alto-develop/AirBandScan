@@ -198,6 +198,82 @@ void DatasetStore::run()
     }
 }
 
+
+namespace
+{
+void fftInPlace(std::vector<std::complex<double>>& a)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i)
+    {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1)
+    {
+        const double ang = -2.0 * M_PI / (double)len;
+        const std::complex<double> wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len)
+        {
+            std::complex<double> w(1);
+            for (size_t k = 0; k < len / 2; ++k)
+            {
+                const auto u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+                w *= wl;
+            }
+        }
+    }
+}
+}
+
+OccupiedBand measureOccupiedBand(const std::vector<std::complex<float>>& iq, double rate, double windowWidthHz)
+{
+    OccupiedBand r;
+    const size_t N = 1024;
+    if (iq.size() < N * 4 || rate <= 0) { r.reason = "clip_too_short"; return r; }
+    std::vector<double> win(N), psd(N, 0.0);
+    for (size_t i = 0; i < N; ++i) win[i] = 0.5 - 0.5 * std::cos(2.0 * M_PI * (double)i / (double)N);
+    int segs = 0;
+    std::vector<std::complex<double>> buf(N);
+    for (size_t s = 0; s + N <= iq.size(); s += N / 2, ++segs)
+    {
+        for (size_t i = 0; i < N; ++i) buf[i] = std::complex<double>(iq[s + i]) * win[i];
+        fftInPlace(buf);
+        for (size_t k = 0; k < N; ++k) psd[(k + N / 2) % N] += std::norm(buf[k]);   // bin k of psd is centred on (k - N/2) * rate / N
+    }
+    const double binHz = rate / (double)N;
+    // usable part of the window: the filter edge (-6 dB at windowWidth/2) and its roll-off are not trusted
+    const double usable = 0.45 * windowWidthHz;
+    std::vector<double> db(N, -300.0);
+    std::vector<size_t> use;
+    for (size_t k = 0; k < N; ++k)
+        if (std::fabs(((double)k - (double)N / 2) * binHz) <= usable) use.push_back(k);
+    for (size_t k = 1; k + 1 < N; ++k) db[k] = 10.0 * std::log10((psd[k - 1] + psd[k] + psd[k + 1]) / 3.0 / segs + 1e-20);   // 3-bin smoothing
+    if (use.size() < 16) { r.reason = "clip_too_short"; return r; }
+    std::vector<double> v;
+    for (size_t k : use) v.push_back(db[k]);
+    std::vector<double> sorted = v;
+    std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+    const double floorDb = sorted[sorted.size() / 2];
+    const double peak = *std::max_element(v.begin(), v.end());
+    r.peakOverFloorDb = peak - floorDb;
+    long lo = -1, hi = -1;
+    for (size_t k : use)
+        if (db[k] >= floorDb + 6.0) { if (lo < 0) lo = (long)k; hi = (long)k; }
+    if (lo < 0) { r.reason = "not_above_noise"; return r; }
+    r.valid = true;
+    r.lowHz = ((double)lo - (double)N / 2) * binHz - binHz / 2;
+    r.highHz = ((double)hi - (double)N / 2) * binHz + binHz / 2;
+    // Within ~12% of the window width of its edge the band is treated as cut by the window: the filter rolls off there, so a wider
+    // signal (a comb, a TV sound carrier) still looks like it ends just inside it.
+    r.atEdge = r.lowHz <= -0.38 * windowWidthHz || r.highHz >= 0.38 * windowWidthHz;
+    return r;
+}
+
 bool DatasetStore::write(const DatasetCandidate& c)
 {
     std::string dir;
@@ -229,11 +305,18 @@ bool DatasetStore::write(const DatasetCandidate& c)
     }
     else return false;
 
-    // Suggested box: only when the width was measured, the region did not touch the scanner window edge and fits the capture window.
-    const bool measured = c.bw6Hz >= 0 && c.measuredHighHz > c.measuredLowHz;
-    const double lowEdge = c.measuredLowHz - c.boxMarginHz, highEdge = c.measuredHighHz + c.boxMarginHz;
-    const bool touches = measured && (c.shapeAtScannerEdge || lowEdge <= c.windowCenterHz - c.windowWidthHz / 2 || highEdge >= c.windowCenterHz + c.windowWidthHz / 2);
-    std::string reason = !measured ? "not_measured" : (c.shapeAtScannerEdge ? "touches_scanner_window_edge" : "touches_capture_window_edge");
+    // Suggested box. Primary: the band measured on the clip itself. Fallback: the shape the scanner measured on the opening frame.
+    // No box when nothing was measured or the band reaches the edge of the window (the real signal may be wider).
+    const OccupiedBand occ = measureOccupiedBand(c.iq, c.iqRateHz, c.windowWidthHz);
+    std::string boxSource = "none";
+    double mLow = 0, mHigh = 0, margin = 0;
+    bool atEdge = false;
+    if (occ.valid) { boxSource = "clip_psd"; mLow = c.windowCenterHz + occ.lowHz; mHigh = c.windowCenterHz + occ.highHz; margin = std::max(100.0, 0.05 * (mHigh - mLow)); atEdge = occ.atEdge; }
+    else if (c.bw6Hz >= 0 && c.measuredHighHz > c.measuredLowHz) { boxSource = "scanner_bw6"; mLow = c.measuredLowHz; mHigh = c.measuredHighHz; margin = c.boxMarginHz; atEdge = c.shapeAtScannerEdge; }
+    const bool measured = boxSource != "none";
+    const double lowEdge = mLow - margin, highEdge = mHigh + margin;
+    const bool touches = measured && (atEdge || lowEdge <= c.windowCenterHz - c.windowWidthHz / 2 || highEdge >= c.windowCenterHz + c.windowWidthHz / 2);
+    std::string reason = !measured ? "not_measured" : (boxSource == "scanner_bw6" && c.shapeAtScannerEdge ? "touches_scanner_window_edge" : "touches_capture_window_edge");
     const bool box = measured && !touches;
     std::ostringstream o;
     o << "{\n \"global\": {\"core:datatype\": \"cf32_le\", \"core:sample_rate\": " << num(c.iqRateHz, 1) << ", \"core:version\": \"1.2.0\",\n"
@@ -248,7 +331,9 @@ bool DatasetStore::write(const DatasetCandidate& c)
       << ", \"abs:snr_db\": " << num(c.snrDb, 1) << ", \"abs:jam_db\": " << num(c.jamDb, 1) << ", \"abs:dig_class\": " << esc(c.digClass) << ",\n"
       << "  \"abs:classifier_reason\": " << esc(c.classifierReason) << ", \"abs:declared_nonvoice_range\": " << (c.declaredNonvoice ? "true" : "false") << ",\n"
       << "  \"abs:window_center_hz\": " << num(c.windowCenterHz, 0) << ", \"abs:window_width_hz\": " << num(c.windowWidthHz, 0) << ", \"abs:iq_sample_rate_hz\": " << num(c.iqRateHz, 1) << ",\n"
-      << "  \"abs:shape_measured_at\": \"scanner_open_frame\", \"abs:bw6_hz\": " << (measured ? num(c.bw6Hz, 0) : std::string("null")) << ", \"abs:bw15_hz\": " << (c.bw15Hz >= 0 ? num(c.bw15Hz, 0) : std::string("null")) << ",\n"
+      << "  \"abs:measured_from\": " << esc(boxSource) << ", \"abs:occupied_bw_hz\": " << (occ.valid ? num(occ.highHz - occ.lowHz, 0) : std::string("null"))
+      << ", \"abs:occupied_peak_over_floor_db\": " << (occ.valid ? num(occ.peakOverFloorDb, 1) : std::string("null")) << ", \"abs:occupied_reason\": " << (occ.valid ? std::string("null") : esc(occ.reason)) << ",\n"
+      << "  \"abs:shape_measured_at\": \"scanner_open_frame\", \"abs:bw6_hz\": " << (c.bw6Hz >= 0 ? num(c.bw6Hz, 0) : std::string("null")) << ", \"abs:bw15_hz\": " << (c.bw15Hz >= 0 ? num(c.bw15Hz, 0) : std::string("null")) << ",\n"
       << "  \"abs:touches_window_edge\": " << (measured ? (touches ? "true" : "false") : "null") << ", \"abs:box_uncertain\": " << (box ? "false" : "true")
       << ", \"abs:box_uncertain_reason\": " << (box ? "null" : esc(reason)) << ",\n"
       << "  \"abs:annotation_state\": \"unlabeled\", \"abs:source\": \"unknown\", \"abs:source_confirmed\": false},\n"
@@ -256,8 +341,8 @@ bool DatasetStore::write(const DatasetCandidate& c)
       << " \"annotations\": [";
     if (box)   // a suggestion only: absolute edges in Hz and the whole clip in time; a person confirms or corrects it
         o << "{\"core:sample_start\": 0, \"core:sample_count\": " << c.iq.size() << ", \"core:freq_lower_edge\": " << num(lowEdge, 0) << ", \"core:freq_upper_edge\": " << num(highEdge, 0)
-          << ", \"core:label\": \"unconfirmed box\", \"abs:box_source\": \"scanner_bw6\", \"abs:box_confirmed\": false, \"abs:box_margin_hz\": " << num(c.boxMarginHz, 0)
-          << ", \"abs:measured_lower_edge_hz\": " << num(c.measuredLowHz, 0) << ", \"abs:measured_upper_edge_hz\": " << num(c.measuredHighHz, 0) << "}";
+          << ", \"core:label\": \"unconfirmed box\", \"abs:box_source\": " << esc(boxSource) << ", \"abs:box_confirmed\": false, \"abs:box_margin_hz\": " << num(margin, 0)
+          << ", \"abs:measured_lower_edge_hz\": " << num(mLow, 0) << ", \"abs:measured_upper_edge_hz\": " << num(mHigh, 0) << "}";
     o << "]\n}\n";
     std::ofstream mf(base + ".sigmf-meta.part", std::ios::binary);
     mf << o.str();

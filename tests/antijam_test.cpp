@@ -245,6 +245,89 @@ int main()
         CHECK(!q.blocked(124.0e6));
     }
 
+    // Phase 1: a pause is lifted when the frequency goes quiet (opt-in), the repeat level decays, states are reported
+    {
+        int64_t t = 1000000000000LL;
+        Quarantine::setClockForTest([&] { return t; });
+        Config c;
+        c.quarantine = true;
+        c.quarantineStrikes = 3;
+        c.quarantineMinutes = 30;
+        c.quarantineMaxMinutes = 480;
+        c.quarantineVoiceGuardH = 0;
+        FreqRegistry reg;
+        auto rec = [](double mhz) { RecordingInfo r; r.freqHz = mhz * 1e6; r.steadyFrac = 0.95; r.durationMs = 30000; return r; };
+        auto stateOf = [](Quarantine& q, double mhz) { for (auto& e : q.list()) if (std::fabs(e.freqHz - mhz * 1e6) < 600) return e.state; return std::string("NORMAL"); };
+        auto levelOf = [](Quarantine& q, double mhz) { for (auto& e : q.list()) if (std::fabs(e.freqHz - mhz * 1e6) < 600) return e.level; return -1; };
+        auto strikeOut = [&](Quarantine& q, double mhz) { for (int i = 0; i < 3; ++i) q.onRecording(rec(mhz), reg); };
+        auto adv = [&](Quarantine& q, int minutes) { for (int i = 0; i < minutes; ++i) { t += 60000; q.tick(); } };   // the scanner ticks about once a second
+
+        {   // off by default: nothing is lifted early, no level decay
+            Quarantine q; q.configure(c);
+            q.onRecording(rec(120.1), reg);
+            CHECK(stateOf(q, 120.1) == "ACTIVE");
+            q.onRecording(rec(120.1), reg); q.onRecording(rec(120.1), reg);
+            CHECK(stateOf(q, 120.1) == "PAUSED");
+            adv(q, 29); CHECK(stateOf(q, 120.1) == "PAUSED");   // quiet for 29 of 30 min: still paused (feature off)
+            adv(q, 2);  CHECK(!q.blocked(120.1e6));             // the normal 30 min expiry
+            CHECK(stateOf(q, 120.1) == "WATCH");                // level 1, observed; not CLEARED
+            adv(q, 24 * 60); CHECK(levelOf(q, 120.1) == 1);     // and no decay
+        }
+        c.quarantineReleaseQuietMin = 10;
+        c.quarantineLevelDecayMin = 60;
+        c.quarantineClearedTtlMin = 10;
+        {   // lifted early after 10 quiet minutes; a swallowed detection restarts the quiet timer; the level is kept
+            Quarantine q; q.configure(c);
+            strikeOut(q, 120.2);
+            adv(q, 5);  CHECK(q.blocked(120.2e6));              // a detection is swallowed now
+            adv(q, 8);  CHECK(stateOf(q, 120.2) == "PAUSED");   // 8 quiet minutes since it
+            adv(q, 3);                                          // 11 quiet minutes
+            CHECK(stateOf(q, 120.2) == "CLEARED");
+            CHECK(!q.blocked(120.2e6));
+            CHECK(levelOf(q, 120.2) == 1);
+            for (auto& e : q.list()) if (std::fabs(e.freqHz - 120.2e6) < 600) CHECK(e.changedMs > t - 3 * 60000 && e.changedMs <= t);   // lifted within the last minutes
+            adv(q, 11);
+            CHECK(stateOf(q, 120.2) == "WATCH");                // CLEARED is reported for clearedTtl (10 min), then WATCH while the level is kept
+        }
+        {   // interference that comes back gets the longer pause (level kept); a decayed level starts over
+            Config c2 = c; c2.quarantineReleaseQuietMin = 0;
+            Quarantine q; q.configure(c2);
+            strikeOut(q, 120.25); adv(q, 31);
+            CHECK(!q.blocked(120.25e6));
+            strikeOut(q, 120.25);                               // level 1: 60 min
+            adv(q, 45); CHECK(stateOf(q, 120.25) == "PAUSED");
+            adv(q, 16); CHECK(stateOf(q, 120.25) != "PAUSED");
+            adv(q, 121);                                        // two decay steps
+            CHECK(stateOf(q, 120.25) == "NORMAL");
+            strikeOut(q, 120.25); adv(q, 31);                   // starts again from the first pause
+            CHECK(stateOf(q, 120.25) != "PAUSED");
+        }
+        {   // a lifted zone loses its level after 60 quiet minutes and disappears; stale strikes are forgotten too
+            Quarantine q; q.configure(c);
+            strikeOut(q, 120.3);
+            adv(q, 11); CHECK(stateOf(q, 120.3) == "CLEARED");
+            adv(q, 61); CHECK(stateOf(q, 120.3) == "NORMAL");
+            q.onRecording(rec(120.4), reg);
+            CHECK(stateOf(q, 120.4) == "ACTIVE");
+            adv(q, 61); CHECK(stateOf(q, 120.4) == "NORMAL");
+        }
+        {   // swallowed detections keep a real interferer paused until its pause ends
+            Quarantine q; q.configure(c);
+            strikeOut(q, 120.5);
+            for (int i = 0; i < 6; ++i) { adv(q, 4); CHECK(q.blocked(120.5e6)); }
+            CHECK(stateOf(q, 120.5) == "PAUSED");
+        }
+        {   // real traffic resets the level
+            Quarantine q; q.configure(c);
+            strikeOut(q, 120.6);
+            adv(q, 11);
+            RecordingInfo v = rec(120.6); v.voice = true;
+            q.onRecording(v, reg);
+            CHECK(levelOf(q, 120.6) <= 0);
+        }
+        Quarantine::setClockForTest(nullptr);
+    }
+
     // ignore_wideband: weak ghosts that open together silence their neighbourhood (weak detections only)
     {
         Config c;

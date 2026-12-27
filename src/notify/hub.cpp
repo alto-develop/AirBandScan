@@ -132,7 +132,9 @@ std::string HubReporter::telemetryJson(const HubSensor& s, const std::string& is
       << ",\"overloads_total\":" << s.overloadsTotal << ",\"overloads_last_min\":" << s.overloadsMin << ",\"gain_level\":" << s.gainLevel
       << ",\"silenced_frequencies\":" << s.silenced << ",\"reasons\":[";
     for (size_t i = 0; i < s.reasons.size(); ++i) o << (i ? "," : "") << jstr(s.reasons[i]);
-    o << "]}}";
+    o << "]";
+    if (!s.zonesJson.empty() && s.zonesJson != "[]") o << ",\"zones\":" << s.zonesJson;
+    o << "}}";
     return o.str();
 }
 
@@ -341,6 +343,7 @@ void HubReporter::tick()
         {
             std::string sig = s.state + "|" + s.validity;
             for (auto& r : s.reasons) sig += "|" + r;
+            sig += "|" + s.zonesSig;
             const bool change = sig != t.sig && now - t.lastTel >= 2000;
             if (change || now - t.lastTel >= (int64_t)interval * 1000)
             {

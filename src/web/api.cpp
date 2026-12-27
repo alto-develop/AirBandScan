@@ -154,20 +154,33 @@ std::vector<HubSensor> App::hubSensors()
         h.band = !haveWin ? "" : mid < 30e6 ? "HF" : mid < 300e6 ? "VHF" : mid < 1e9 ? "UHF" : "L-Band";
         h.loMhz = haveWin ? lo / 1e6 : 0;
         h.hiMhz = haveWin ? hi / 1e6 : 0;
-        int paused = 0;
-        std::ostringstream zs;
+        int paused = 0, nz = 0;
+        std::ostringstream zs, zt, zsig;
         zs << '[';
+        zt << '[';
         for (auto& en : ents)
         {
-            if (en.untilMs <= now) continue;
             bool in = false;
             for (auto& w : s.windows) in = in || (en.freqHz >= w.lo && en.freqHz <= w.hi);
             if (!in) continue;
+            if (en.state != "NORMAL" && nz < 50)   // interference zones with their state, for the Hub (ACTIVE / PAUSED / CLEARED / WATCH)
+            {
+                zt << (nz ? "," : "") << "{\"freq_mhz\":" << fmt(en.freqHz / 1e6, 4) << ",\"radius_khz\":" << fmt(en.radiusHz / 1e3, 0)
+                   << ",\"kind\":\"" << (en.radiusHz > 0 ? "neighbourhood" : "frequency") << "\",\"state\":\"" << en.state
+                   << "\",\"state_changed_at\":\"" << HubReporter::isoTime(en.changedMs) << "\",\"level\":" << en.level
+                   << ",\"left_s\":" << (en.untilMs > now ? (en.untilMs - now) / 1000 : 0) << '}';
+                zsig << en.state[0] << en.changedMs << ';';
+                ++nz;
+            }
+            if (en.untilMs <= now) continue;
             zs << (paused ? "," : "") << "{\"freq_mhz\":" << fmt(en.freqHz / 1e6, 4) << ",\"radius_khz\":" << fmt(en.radiusHz / 1e3, 0)
                << ",\"kind\":\"" << (en.radiusHz > 0 ? "neighbourhood" : "frequency") << "\",\"left_s\":" << (en.untilMs - now) / 1000 << '}';
             ++paused;
         }
         zs << ']';
+        zt << ']';
+        h.zonesJson = zt.str();
+        h.zonesSig = zsig.str();
         h.silencedJson = zs.str();
         h.silenced = paused;
         const bool settling = s.running && ((s.gainChangedMs && now - s.gainChangedMs < 60000) || now - s.startedMs < 30000);
@@ -1171,7 +1184,8 @@ HttpResponse App::route(const HttpRequest& req)
             if (!f2) o << ',';
             f2 = false;
             o << "{\"mhz\":" << fmt(e.freqHz / 1e6, 4) << ",\"strikes\":" << e.strikes << ",\"level\":" << e.level
-              << ",\"radius\":" << fmt(e.radiusHz / 1e3, 0) << ",\"left\":" << (e.untilMs > now ? (e.untilMs - now) / 1000 : 0) << ",\"hits\":" << e.skipped << '}';
+              << ",\"radius\":" << fmt(e.radiusHz / 1e3, 0) << ",\"left\":" << (e.untilMs > now ? (e.untilMs - now) / 1000 : 0) << ",\"hits\":" << e.skipped
+              << ",\"state\":\"" << e.state << "\",\"changed_at\":\"" << HubReporter::isoTime(e.changedMs) << "\"}";
         }
         o << "]}";
         return HttpResponse::json(o.str());

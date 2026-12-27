@@ -29,6 +29,14 @@ int main()
         CHECK(h.fromMap({{"antijam_adapt", "1"}, {"antijam_max_db", "12"}, {"quarantine", "1"}, {"quarantine_strikes", "4"}}, e) &&
               h.antijamAdapt && h.antijamMaxDb == 12 && h.quarantine && h.quarantineStrikes == 4 && h.toMap().at("quarantine") == "1");
         CHECK(!h.fromMap({{"quarantine_strikes", "1"}}, e));
+        {   // anti-jam quiet release / level decay: opt-in, global
+            Config d;
+            CHECK(d.quarantineReleaseQuietMin == 0 && d.quarantineLevelDecayMin == 0 && d.quarantineClearedTtlMin == 10);
+            CHECK(d.fromMap({{"quarantine_release_quiet_min", "15"}, {"quarantine_level_decay_min", "60"}, {"quarantine_cleared_ttl_min", "5"}}, e) &&
+                  d.quarantineReleaseQuietMin == 15 && d.quarantineLevelDecayMin == 60 && d.quarantineClearedTtlMin == 5);
+            CHECK(d.toMap().at("quarantine_release_quiet_min") == "15");
+            CHECK(!d.fromMap({{"quarantine_release_quiet_min", "-1"}}, e) && !d.fromMap({{"quarantine_cleared_ttl_min", "0"}}, e));
+        }
         {
             Config w;
             CHECK(!w.ignoreWideband && !w.ruleVoiceNeedsSpeech);   // both off by default

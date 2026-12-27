@@ -107,6 +107,11 @@ int main()
     CHECK(tj.find("\"band\":\"HF\"") != std::string::npos && tj.find("\"frequency_mhz\":9.8425") != std::string::npos);
     CHECK(tj.find("\"bandwidth_khz\":8715.0") != std::string::npos && tj.find("\"data_validity\":\"valid\"") != std::string::npos);
     CHECK(tj.find("\"noise_floor_delta_db\":0.6") != std::string::npos && tj.find("\"adc_clipping_pct\":null") != std::string::npos);
+    CHECK(tj.find("\"zones\"") == std::string::npos);   // no zones: the field is left out
+    s.zonesJson = "[{\"freq_mhz\":120.2000,\"radius_khz\":0,\"kind\":\"frequency\",\"state\":\"CLEARED\",\"state_changed_at\":\"2026-12-22T11:00:00Z\",\"level\":1,\"left_s\":0}]";
+    const std::string tz = HubReporter::telemetryJson(s, "2026-12-22T11:00:00Z", 20);
+    CHECK(tz.find("\"zones\":[{\"freq_mhz\":120.2000") != std::string::npos && tz.find("\"state\":\"CLEARED\"") != std::string::npos);
+    CHECK(tz.find("\"reasons\":[\"overloads\"],\"zones\"") != std::string::npos);
     const std::string rj = HubReporter::registerJson(s);
     CHECK(rj.find("\"independence_group\":\"site01\"") != std::string::npos && rj.find("\"antenna_id\":\"loop__5-30_\"") != std::string::npos);
     CHECK(rj.find("loop \\\"5-30\\\"") != std::string::npos);   // quotes escaped

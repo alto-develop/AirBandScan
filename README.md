@@ -532,6 +532,14 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    the evidence is read from the stored recordings at start. For a neighbourhood (item 4) the same applies to voice in the same channel as its centre.
    Nothing is written to the lists,
    nothing is deleted, a restart starts clean. The pending and active pauses can be released in Settings → Anti-jam.
+   **Early release and level decay** (both off by default, global): `quarantine_release_quiet_min` (e.g. 15) lifts a pause when no detection has been
+   swallowed on that frequency (or neighbourhood) for that many minutes, i.e. the scanner kept looking and the interference did not come back.
+   The repeat level is kept, so interference that returns is paused longer. `quarantine_level_decay_min` (e.g. 60) forgets one repeat level
+   (and stale strikes) per that many quiet minutes, so a frequency that was bad three days ago does not drag the longest pause along for ever.
+   Manual *Ignore* entries in the lists are never touched. Each zone has a state, shown in Settings → Anti-jam, in `/api/antijam` and in the Hub
+   telemetry (`metrics.zones`, only zones that are not NORMAL, at most 50 per receiver, with `state_changed_at`): `ACTIVE` (strikes counted, not paused yet),
+   `PAUSED`, `CLEARED` (lifted early; reported for `quarantine_cleared_ttl_min`, default 10) and `WATCH` (pause over, repeat level still above 0).
+   A change of state sends the telemetry at once. The decision is local; a Hub that is down changes nothing.
 4. **Ignore wideband** (`ignore_wideband = 1`, global, default off). Weak steady "ghosts" (spurs, intermodulation, one burst that opens
    several neighbouring channels at once) hardly ever repeat on the *same* frequency, so the strikes of item 3 never add up. With this option the
    strikes are also counted per neighbourhood (`wideband_radius_khz`, default ±25 kHz); two ghosts that open together (within 300 ms, same receiver)

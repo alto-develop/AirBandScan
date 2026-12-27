@@ -89,6 +89,9 @@ struct Config
     int    quarantineStrikes = 3;   // such recordings in a row before the frequency is silenced
     int    quarantineMinutes = 30;  // first pause, doubled after every repeat
     int    quarantineMaxMinutes = 480;
+    int    quarantineReleaseQuietMin = 0;   // global, opt-in (0 = off): a pause is lifted early when no detection was swallowed for this many minutes
+    int    quarantineLevelDecayMin = 0;     // global, opt-in (0 = off): every this many quiet minutes the repeat level (pause doubling) and stale strikes fall by one
+    int    quarantineClearedTtlMin = 10;    // global: how long a lifted zone is reported as CLEARED (Hub telemetry, /api/antijam)
     bool   listsInRanges = false;        // per receiver, lists mode: scan only the list frequencies inside `ranges`
     // Identity of this receiver for /api/interference (RF Analytics Hub): sensor_id, antenna, filter per receiver, site global.
     std::string sensorId;                // empty = "abs_" + receiver name

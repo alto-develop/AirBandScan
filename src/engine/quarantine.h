@@ -23,6 +23,7 @@
 #include "engine/recording_store.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -40,6 +41,12 @@ public:
         int64_t lastMs = 0;
         double radiusHz = 0;    // > 0: a neighbourhood (ignore_wideband), freqHz is its centre
         uint64_t skipped = 0;   // detections swallowed during pauses
+        int64_t pausedMs = 0;   // start of the current / last pause
+        int64_t lastSkipMs = 0; // last detection swallowed (evidence that the interference is still there)
+        int64_t changedMs = 0;  // last change of `state`
+        int64_t clearedMs = 0;  // pause lifted early because the frequency went quiet (0 = not cleared)
+        int64_t decayedMs = 0;  // last time the level / strikes were reduced
+        std::string state;      // filled by list(): ACTIVE (strikes, no pause yet), PAUSED, CLEARED, WATCH (level > 0, observed), NORMAL
     };
 
     void configure(const Config& c);
@@ -52,6 +59,10 @@ public:
     std::vector<Entry> list() const; // entries that are paused now or have strikes
     bool release(double freqHz);     // forget one frequency
     void clear();
+    // Housekeeping, about once a second from a scanner thread: lifts pauses on quiet frequencies and lets the repeat level decay.
+    // Does nothing unless quarantine_release_quiet_min / quarantine_level_decay_min are set.
+    void tick();
+    static void setClockForTest(std::function<int64_t()> f);   // tests: a fake wall clock (empty = real time)
     // Evidence of real traffic (voice, doubtful, Keep, manual): also used to seed it from the stored recordings at start.
     void noteVoice(double freqHz, int64_t whenMs);
     // ignore_wideband: did two ghosts open together on this receiver within the last `withinMs`?
@@ -67,6 +78,10 @@ private:
     Entry* find(int64_t k);
     bool voiceRecently(double f, double tolHz, int64_t now) const;
     Entry* findZone(double f);
+    void maintain(int64_t now);          // mtx_ held
+    void maintainOne(Entry& e, int64_t now);
+    std::string stateOf(const Entry& e, int64_t now) const;
+    static void beginPause(Entry& e, int64_t now);
     void zoneStrike(double f, int weight, int64_t now);
     void mergeSkirt(double centre, int64_t now);
     bool voiceInSpan(double lo, double hi, int64_t now) const;
@@ -81,7 +96,8 @@ private:
     std::map<std::string, int64_t> coinc_;   // receiver -> last time two ghosts opened together
     int voiceGuardH_ = 6;
     std::vector<std::pair<int64_t, int64_t>> voice_;   // (kHz, last voice time)
-    int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480;
+    int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480, quietMin_ = 0, decayMin_ = 0, clearedTtlMin_ = 10;
+    int64_t lastMaintainMs_ = 0;
     double maxDurationS_ = 120;
     std::vector<std::pair<int64_t, Entry>> items_;
 };

@@ -884,6 +884,7 @@ void Scanner::guardTick()
     const int64_t now = nowMs();
     if (now - guardLast_ < 1000) return;
     guardLast_ = now;
+    if (quar_) quar_->tick();   // lifts pauses on quiet frequencies (opt-in; a no-op while quarantine_release_quiet_min / level_decay_min are 0)
     if (tap_)
     {
         const IqTap::Stats t = tap_->stats();

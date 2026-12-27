@@ -184,6 +184,9 @@ std::map<std::string, std::string> Config::toMap() const
     m["quarantine_strikes"] = std::to_string(quarantineStrikes);
     m["quarantine_minutes"] = std::to_string(quarantineMinutes);
     m["quarantine_max_minutes"] = std::to_string(quarantineMaxMinutes);
+    m["quarantine_release_quiet_min"] = std::to_string(quarantineReleaseQuietMin);
+    m["quarantine_level_decay_min"] = std::to_string(quarantineLevelDecayMin);
+    m["quarantine_cleared_ttl_min"] = std::to_string(quarantineClearedTtlMin);
     m["sensor_id"] = sensorId;
     m["antenna"] = antenna;
     m["filter"] = filter;
@@ -407,6 +410,9 @@ bool Config::fromMap(const std::map<std::string, std::string>& kv, std::string& 
         else if (key == "quarantine_strikes") { if (!needNum(2, 50)) return false; c.quarantineStrikes = (int)d; }
         else if (key == "quarantine_minutes") { if (!needNum(1, 1440)) return false; c.quarantineMinutes = (int)d; }
         else if (key == "quarantine_max_minutes") { if (!needNum(1, 10080)) return false; c.quarantineMaxMinutes = (int)d; }
+        else if (key == "quarantine_release_quiet_min") { if (!needNum(0, 1440)) return false; c.quarantineReleaseQuietMin = (int)d; }
+        else if (key == "quarantine_level_decay_min") { if (!needNum(0, 10080)) return false; c.quarantineLevelDecayMin = (int)d; }
+        else if (key == "quarantine_cleared_ttl_min") { if (!needNum(1, 1440)) return false; c.quarantineClearedTtlMin = (int)d; }
         else if (key == "ignore_wideband") c.ignoreWideband = toBool(v);
         else if (key == "lists_in_ranges") c.listsInRanges = toBool(v);
         else if (key == "sensor_id")
@@ -500,7 +506,7 @@ bool Config::validReceiverName(const std::string& n)
 
 bool Config::isGlobalKey(const std::string& k)
 {
-    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "dataset_dir", "dataset_quarantine_mb", "dataset_quarantine_days", "dataset_max_per_freq", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
+    static const char* g[] = {"recordings_dir", "lists_dir", "retention_days", "max_storage_gb", "wav_policy", "wav_days", "quarantine", "quarantine_strikes", "quarantine_minutes", "quarantine_max_minutes", "quarantine_release_quiet_min", "quarantine_level_decay_min", "quarantine_cleared_ttl_min", "quarantine_voice_guard_h", "site", "hub_enabled", "hub_url", "hub_token", "hub_interval_s", "ignore_wideband", "wideband_radius_khz", "wideband_max_peak_db", "ignore_skirt", "skirt_merge_khz", "skirt_max_khz", "dataset_dir", "dataset_quarantine_mb", "dataset_quarantine_days", "dataset_max_per_freq", "exports_dir", "adsb_enabled", "adsb_source", "adsb_lat", "adsb_lon", "adsb_interval_s", "run_mode",
                               "http_bind", "http_port", "autostart", "sat_mode", "sat_freq_mhz",
                               "sat_lrpt_variant", "sat_sstv_bw_khz", "mp3_auto", "mp3_bitrate",
                               "telegram_enabled", "telegram_token", "telegram_chat", "telegram_filter", "telegram_lists",

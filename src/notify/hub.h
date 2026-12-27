@@ -26,6 +26,8 @@ struct HubSensor
     int gainLevel = 0, silenced = 0;
     std::vector<std::string> reasons;
     std::string silencedJson;   // "[...]" for /api/interference only
+    std::string zonesJson;      // "[...]" interference zones of this receiver's range and their state (telemetry metrics.zones)
+    std::string zonesSig;       // changes whenever a zone changes state, so the telemetry goes out at once
 };
 
 class HubReporter

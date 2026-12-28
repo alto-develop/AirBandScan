@@ -625,7 +625,9 @@ Between calls the stream carries silence, so listeners stay connected; a lost co
 `airbandscan_frequency_recordings{freq_mhz,class}` for the 30 busiest frequencies only (one series per frequency
 would grow without limit).
 
-Also: `airbandscan_jam_db` (noise shelf), `airbandscan_antijam_gain_level`, `airbandscan_sdr_overloads_total`, `airbandscan_sdr_clip_ratio`
+Also: `airbandscan_noise_floor_dbfs` (learned noise floor: power in a 25 kHz channel, dBFS; depends on gain, so compare one receiver with the antenna
+and with a 50 ohm load, or before and after a change: with a healthy VHF chain the floor with the antenna is 6-10 dB above the load),
+`airbandscan_jam_db` (noise shelf), `airbandscan_antijam_gain_level`, `airbandscan_sdr_overloads_total`, `airbandscan_sdr_clip_ratio`
 (RTL-SDR: share of samples at the converter limits) and `airbandscan_speech_snr_db` (mean speech SNR of the last hour per receiver).
 Ready-made alert rules are in `contrib/prometheus/alerts.yml`.
 

@@ -22,6 +22,7 @@ struct Result { uint64_t det; double jam; int recs; bool real; };
 
 static std::vector<RecordingInfo> lastItems;
 static bool gNeedsSpeech = false, gRule = false;
+static double gNoiseDbfs = -999;
 
 static Result run(bool adapt, Quarantine* q = nullptr)
 {
@@ -54,6 +55,7 @@ static Result run(bool adapt, Quarantine* q = nullptr)
     std::this_thread::sleep_for(std::chrono::seconds(16));
     auto st = sc.status();
     sc.stop();
+    gNoiseDbfs = st.noiseDbfs;
     RecordingStore::Query qq;
     qq.kind = 0;
     int total = 0;
@@ -75,6 +77,8 @@ int main()
     CHECK(on.det < off.det / 2);       // the compensation removes most of them
     CHECK(on.real);                    // the real 118.5 MHz call is still recorded
     CHECK(off.jam >= 0);               // the shelf is written into the recordings
+    // noise floor in dBFS: the simulator adds noise of 0.00045 total power (-33.5 dBFS) over 2.4 MHz; in a 25 kHz channel that is about -53.3 dBFS
+    CHECK(gNoiseDbfs > -56.5 && gNoiseDbfs < -50.5);
 
     // rule_voice_needs_speech: a frequency rule `voice` on 118.5 and a tone (no speech) there
     {

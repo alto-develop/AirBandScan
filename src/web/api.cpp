@@ -826,6 +826,9 @@ HttpResponse App::route(const HttpRequest& req)
         head("airbandscan_sdr_clip_ratio", "gauge", "Share of samples at the converter limits (RTL-SDR; smoothed). Above about 0.002 the input is overloaded.");
         for (auto& [n, s] : all)
             if (s.clipRatio >= 0) o << "airbandscan_sdr_clip_ratio{receiver=\"" << esc(n) << "\"} " << fmt(s.clipRatio, 5) << '\n';
+        head("airbandscan_noise_floor_dbfs", "gauge", "Learned noise floor: power in a 25 kHz channel, dBFS (median over the learned windows). Depends on gain: compare one receiver with antenna and with a 50 ohm load.");
+        for (auto& [n, s] : all)
+            if (s.noiseDbfs > -900) o << "airbandscan_noise_floor_dbfs{receiver=\"" << esc(n) << "\"} " << fmt(s.noiseDbfs, 1) << '\n';
         head("airbandscan_sdr_overloads_total", "counter", "Overload events: SDRplay reports, or RTL-SDR blocks with 0.2 % clipped samples.");
         for (auto& [n, s] : all) o << "airbandscan_sdr_overloads_total{receiver=\"" << esc(n) << "\"} " << s.overloads << '\n';
         {

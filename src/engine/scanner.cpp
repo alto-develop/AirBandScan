@@ -346,6 +346,7 @@ bool Scanner::start(const Config& cfg, std::string& err)
         status_.windows = windows_;
         status_.windowReady.assign(windows_.size(), false);
         status_.windowJam.assign(windows_.size(), 0.f);
+        status_.windowNoiseDbfs.assign(windows_.size(), -999.f);
         status_.startedMs = nowMs();
         {
             std::string id = cfg.sensorId;
@@ -585,8 +586,24 @@ void Scanner::frame()
             W.learnSum.clear();
             W.ready = true;
             logWrite("[scan] noise learned for %.3f-%.3f MHz", windows_[cur_].lo / 1e6, windows_[cur_].hi / 1e6);
+            // Absolute noise floor: median bin of the scanned range -> power per Hz (window ENBW) -> a 25 kHz channel, in dBFS.
+            // Gain dependent on purpose: compare one receiver with the antenna on and with a 50 ohm load, or before/after a change.
+            double chanDbfs = -999;
+            if (iHi_ > iLo_)
+            {
+                std::vector<float> v(W.noise.begin() + iLo_, W.noise.begin() + iHi_ + 1);
+                std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+                double sw = 0, sw2 = 0;
+                for (double w : window_) { sw += w; sw2 += w * w; }
+                const double enbwBins = N_ * sw2 / (sw * sw);
+                chanDbfs = v[v.size() / 2] - 10.0 * std::log10(enbwBins * binHz_) + 10.0 * std::log10(25000.0);
+            }
             std::lock_guard<std::mutex> lk(snapMtx_);
             status_.windowReady[cur_] = true;
+            if (cur_ < (int)status_.windowNoiseDbfs.size()) status_.windowNoiseDbfs[cur_] = (float)chanDbfs;
+            std::vector<float> ok;
+            for (float x : status_.windowNoiseDbfs) if (x > -900.f) ok.push_back(x);
+            if (!ok.empty()) { std::nth_element(ok.begin(), ok.begin() + ok.size() / 2, ok.end()); status_.noiseDbfs = ok[ok.size() / 2]; }
         }
     }
     else

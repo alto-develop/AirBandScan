@@ -69,6 +69,8 @@ public:
         int windowIdx = 0;
         std::vector<Window> windows;
         std::vector<bool> windowReady;
+        std::vector<float> windowNoiseDbfs;  // learned noise floor per window: power in a 25 kHz channel, dBFS (-999 = not learned yet)
+        double noiseDbfs = -999;             // median of the learned windows
         std::vector<float> windowJam;   // noise shelf (dB) above the learned floor, per window (anti-jam)
         int gainLevel = 0;              // anti-jam gain guard: steps down now
         std::string gainText;           // what the guard set, e.g. "gain 38.6 -> 32.6 dB"

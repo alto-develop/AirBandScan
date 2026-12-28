@@ -537,7 +537,7 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    The repeat level is kept, so interference that returns is paused longer. `quarantine_level_decay_min` (e.g. 60) forgets one repeat level
    (and stale strikes) per that many quiet minutes, so a frequency that was bad three days ago does not drag the longest pause along for ever.
    Manual *Ignore* entries in the lists are never touched. Each zone has a state, shown in Settings → Anti-jam, in `/api/antijam` and in the Hub
-   telemetry (`metrics.zones`, only zones that are not NORMAL, at most 50 per receiver, with `state_changed_at`): `ACTIVE` (strikes counted, not paused yet),
+   telemetry and `/api/interference` (`interference.zones`, only zones that are not NORMAL, at most 50 per receiver, with `state_changed_at`): `ACTIVE` (strikes counted, not paused yet),
    `PAUSED`, `CLEARED` (lifted early; reported for `quarantine_cleared_ttl_min`, default 10) and `WATCH` (pause over, repeat level still above 0).
    A change of state sends the telemetry at once. The decision is local; a Hub that is down changes nothing.
 4. **Ignore wideband** (`ignore_wideband = 1`, global, default off). Weak steady "ghosts" (spurs, intermodulation, one burst that opens

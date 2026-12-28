@@ -1248,7 +1248,9 @@ HttpResponse App::route(const HttpRequest& req)
               << ",\"silenced_frequencies\":" << s.silenced << '}'
               << ",\"interference\":{\"suspected\":" << (s.state == "suspected" ? "true" : "false") << ",\"reasons\":[";
             for (size_t i = 0; i < s.reasons.size(); ++i) o << (i ? "," : "") << '"' << s.reasons[i] << '"';
-            o << "],\"silenced\":" << s.silencedJson << "}}";
+            o << "],\"silenced\":" << s.silencedJson;
+            if (!s.zonesJson.empty() && s.zonesJson != "[]") o << ",\"zones\":" << s.zonesJson;
+            o << "}}";
         }
         o << "]}";
         return HttpResponse::json(o.str());

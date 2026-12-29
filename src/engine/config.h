@@ -91,6 +91,8 @@ struct Config
     int    quarantineMaxMinutes = 480;
     int    quarantineReleaseQuietMin = 0;   // global, opt-in (0 = off): a pause is lifted early when no detection was swallowed for this many minutes
     int    quarantineLevelDecayMin = 0;     // global, opt-in (0 = off): every this many quiet minutes the repeat level (pause doubling) and stale strikes fall by one
+    int    quarantineRepeatCount = 0;       // global, opt-in (0 = off): this many non-voice recordings on one frequency within the window pause it, even if each one is a short, pulsed or unsteady signal
+    int    quarantineRepeatWindowMin = 10;  // the window for quarantine_repeat_count
     int    quarantineClearedTtlMin = 10;    // global: how long a lifted zone is reported as CLEARED (Hub telemetry, /api/antijam)
     bool   listsInRanges = false;        // per receiver, lists mode: scan only the list frequencies inside `ranges`
     // Identity of this receiver for /api/interference (RF Analytics Hub): sensor_id, antenna, filter per receiver, site global.
@@ -153,6 +155,8 @@ struct Config
     bool   keepOther = true; // keep audio + spectrogram of non-voice signals
     int    retentionDays = 0; // 0 = keep forever
     double maxStorageGb = 0.0;     // 0 = no limit; oldest recordings go first
+    int    maxOtherCount = 0;      // global, opt-in (0 = off): at most this many non-voice recordings (Spectrum & undecoded); the oldest go first
+    double maxOtherGb = 0.0;       // global, opt-in (0 = off): the same by size. Voice, To review, Keep and labelled recordings are never touched
 
     // ---- Satellites (SSTV / Meteor-M LRPT; the SDR is used by one or the other) ----
     std::string runMode = "scanner";  // scanner | satellite: what runs (and autostarts)

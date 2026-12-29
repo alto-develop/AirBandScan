@@ -103,6 +103,7 @@ int main(int argc, char** argv)
     app.store.setRoot(app.cfg.recordingsDir);
     app.store.load();
     app.store.cleanup(app.cfg.retentionDays, gbToBytes(app.cfg.maxStorageGb));
+    app.store.cleanupOther(app.cfg.maxOtherCount, gbToBytes(app.cfg.maxOtherGb));
     app.setStoreRoots(app.cfg);
     app.applyLists(app.cfg);
     app.store.setAddListener([&app](const RecordingInfo& r) { app.telegram.onRecording(r); app.quarantine.onRecording(r, app.registry); });
@@ -148,12 +149,14 @@ int main(int argc, char** argv)
         if (std::chrono::steady_clock::now() - lastCleanup > std::chrono::minutes(1))
         {
             lastCleanup = std::chrono::steady_clock::now();
-            int days;
-            double gb;
+            int days, otherCount;
+            double gb, otherGb;
             {
                 std::lock_guard<std::mutex> lk(app.cfgMtx);
                 days = app.cfg.retentionDays;
                 gb = app.cfg.maxStorageGb;
+                otherCount = app.cfg.maxOtherCount;
+                otherGb = app.cfg.maxOtherGb;
             }
             std::string wavPolicy;
             int wavDays;
@@ -163,6 +166,7 @@ int main(int argc, char** argv)
                 wavDays = app.cfg.wavDays;
             }
             app.store.cleanup(days, gbToBytes(gb));
+            app.store.cleanupOther(otherCount, gbToBytes(otherGb));
             int n = 0;
             uint64_t freed = app.store.applyWavPolicy(wavPolicy == "mp3_only", wavDays, &n);
             if (n) logWrite("[store] wav_policy: removed %d WAV files of voice recordings (the MP3 stays), %.1f MB freed", n, freed / 1048576.0);

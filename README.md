@@ -540,6 +540,13 @@ long steady "signals". Three steps, from harmless to active; only the first one 
    telemetry and `/api/interference` (`interference.zones`, only zones that are not NORMAL, at most 50 per receiver, with `state_changed_at`): `ACTIVE` (strikes counted, not paused yet),
    `PAUSED`, `CLEARED` (lifted early; reported for `quarantine_cleared_ttl_min`, default 10) and `WATCH` (pause over, repeat level still above 0).
    A change of state sends the telemetry at once. The decision is local; a Hub that is down changes nothing.
+   **Pulsed interference and disk caps** (all off by default, global). A carrier that beeps (bursts every second or so) never counts as "steady",
+   so the strikes above do not see it. `quarantine_repeat_count` (e.g. 6) with `quarantine_repeat_window_min` (default 10) pauses an exact frequency
+   after that many non-voice, no-speech recordings within the window; voice, doubtful, Keep and manual items reset the count and a frequency
+   with voice in the last 6 hours is never paused this way. `max_other_count` (e.g. 3000) and `max_other_gb` (e.g. 2) cap *Spectrum & undecoded*:
+   the oldest are removed first; voice, To review, Keep and labelled recordings are never removed by these caps (labelled and kept ones still count).
+   `max_storage_gb` remains the hard backstop for the whole disk (it is class-agnostic and may remove voice as well). With `voice_band_filter`
+   the speech-band opinion is adopted only when it has pitch evidence, so band-limited noise bursts do not climb into To review.
 4. **Ignore wideband** (`ignore_wideband = 1`, global, default off). Weak steady "ghosts" (spurs, intermodulation, one burst that opens
    several neighbouring channels at once) hardly ever repeat on the *same* frequency, so the strikes of item 3 never add up. With this option the
    strikes are also counted per neighbourhood (`wideband_radius_khz`, default ±25 kHz); two ghosts that open together (within 300 ms, same receiver)

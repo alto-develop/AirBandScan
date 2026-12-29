@@ -475,6 +475,30 @@ int RecordingStore::cleanup(int retentionDays, uint64_t maxBytes)
     return (int)doomed.size();
 }
 
+int RecordingStore::cleanupOther(int maxCount, uint64_t maxBytes)
+{
+    if (maxCount <= 0 && maxBytes == 0) return 0;
+    std::lock_guard<std::mutex> lk(mtx_);
+    int n = 0;
+    uint64_t bytes = 0;
+    for (auto& r : items_)
+        if (!r.voice && !r.doubtful) { ++n; bytes += r.bytes; }
+    std::vector<std::string> doomed;
+    for (auto it = items_.rbegin(); it != items_.rend(); ++it)   // newest first in items_: walk backwards, oldest go first
+    {
+        const bool over = (maxCount > 0 && n > maxCount) || (maxBytes > 0 && bytes > maxBytes);
+        if (!over) break;
+        if (it->voice || it->doubtful) continue;
+        if (it->keep || !it->sigType.empty()) continue;   // stays, and keeps counting in the class
+        --n;
+        bytes -= it->bytes;
+        doomed.push_back(it->id);
+    }
+    for (auto& id : doomed) removeLocked(id);
+    if (!doomed.empty()) logWrite("[store] Spectrum & undecoded limit: removed %d of the oldest non-voice recordings", (int)doomed.size());
+    return (int)doomed.size();
+}
+
 void RecordingStore::counts(int& voice, int& other, int& review)
 {
     std::lock_guard<std::mutex> lk(mtx_);

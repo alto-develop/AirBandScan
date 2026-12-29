@@ -290,7 +290,8 @@ void Channel::finish()
     if (cfg_.voiceBandFilter && !v.voice)
     {
         VoiceVerdict w = classifyVoiceSpeechBand(audio, carrier, cfg_.voiceThreshold);
-        if (w.score > v.score) { v.score = w.score; v.voicedFrac = w.voicedFrac; v.reason = w.reason; v.voice = w.voice; }
+        // Adopt the speech-band opinion only with pitch evidence: band-limited noise bursts must not climb into To review.
+        if (w.score > v.score && (w.voice || w.voicedFrac >= 0.05)) { v.score = w.score; v.voicedFrac = w.voicedFrac; v.reason = w.reason; v.voice = w.voice; }
     }
     std::string vadErr;
     VadResult vad;

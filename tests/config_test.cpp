@@ -35,6 +35,9 @@ int main()
             CHECK(d.fromMap({{"quarantine_release_quiet_min", "15"}, {"quarantine_level_decay_min", "60"}, {"quarantine_cleared_ttl_min", "5"}}, e) &&
                   d.quarantineReleaseQuietMin == 15 && d.quarantineLevelDecayMin == 60 && d.quarantineClearedTtlMin == 5);
             CHECK(d.toMap().at("quarantine_release_quiet_min") == "15");
+            CHECK(d.fromMap({{"max_other_count", "3000"}, {"max_other_gb", "2"}, {"quarantine_repeat_count", "6"}, {"quarantine_repeat_window_min", "10"}}, e) &&
+                  d.maxOtherCount == 3000 && d.quarantineRepeatCount == 6 && d.maxOtherGb == 2.0);
+            CHECK(!d.fromMap({{"quarantine_repeat_window_min", "0"}}, e) && !d.fromMap({{"max_other_count", "-1"}}, e));
             CHECK(!d.fromMap({{"quarantine_release_quiet_min", "-1"}}, e) && !d.fromMap({{"quarantine_cleared_ttl_min", "0"}}, e));
         }
         {

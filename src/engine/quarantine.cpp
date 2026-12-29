@@ -34,6 +34,8 @@ void Quarantine::configure(const Config& c)
     quietMin_ = c.quarantineReleaseQuietMin;
     decayMin_ = c.quarantineLevelDecayMin;
     clearedTtlMin_ = c.quarantineClearedTtlMin;
+    repeatCount_ = c.quarantineRepeatCount;
+    repeatWindowMin_ = c.quarantineRepeatWindowMin;
     maxDurationS_ = c.maxDurationS;
     if (!exact_) items_.clear();
     if (!wb_) { zones_.clear(); seen_.clear(); }
@@ -206,14 +208,41 @@ void Quarantine::onRecording(const RecordingInfo& r, const FreqRegistry& reg)
     Entry* e = find(k);
     if (r.voice || r.doubtful || r.keep || r.manual)
     {
-        if (e && e->untilMs <= now) { e->strikes = 0; e->level = 0; e->clearedMs = 0; e->changedMs = now; }   // real traffic: start over
+        if (e && e->untilMs <= now) { e->strikes = 0; e->level = 0; e->clearedMs = 0; e->changedMs = now; e->repeats.clear(); }   // real traffic: start over
         for (auto& z : zones_)                                          // ...and in the same channel of a neighbourhood
             if (z.untilMs <= now && std::fabs(z.freqHz - r.freqHz) <= 8400.0) { z.strikes = 0; z.level = 0; z.clearedMs = 0; z.changedMs = now; }
         return;
     }
-    if (!isSteady(r, maxDurationS_)) return;
     FreqEntry fe;
-    if (reg.find(r.freqHz, fe) && fe.rule == "voice") return;   // the user's rule wins
+    const bool voiceRule = reg.find(r.freqHz, fe) && fe.rule == "voice";
+    if (repeatCount_ > 0 && exact_ && !voiceRule && !r.ruleVoice && r.vadFrac < 0.02)
+    {
+        // Short, pulsed or unsteady interference (a beeping carrier, a data burst) never counts as "steady": count how often it comes back instead.
+        if (!e)
+        {
+            items_.push_back({k, Entry{}});
+            e = &items_.back().second;
+            e->freqHz = std::round(r.freqHz / 1000.0) * 1000.0;
+        }
+        e->lastMs = now;
+        if (e->untilMs <= now)
+        {
+            const int64_t cut = now - (int64_t)repeatWindowMin_ * 60000;
+            e->repeats.erase(std::remove_if(e->repeats.begin(), e->repeats.end(), [&](int64_t t) { return t < cut; }), e->repeats.end());
+            e->repeats.push_back(now);
+            if ((int)e->repeats.size() >= repeatCount_)
+            {
+                if (voiceRecently(r.freqHz, 1000.0, now)) e->repeats.clear();   // real traffic here lately: never silence it
+                else
+                {
+                    e->repeats.clear();
+                    pauseEntry(*e, r.freqHz, now, "repeated non-voice recordings");
+                }
+            }
+        }
+    }
+    if (!isSteady(r, maxDurationS_)) return;
+    if (voiceRule) return;   // the user's rule wins
     if (wb_ && isGhost(r, maxDurationS_, wbMaxPeakDb_))
     {
         // Prune, then look for a ghost that opened together with this one on the same receiver.
@@ -247,13 +276,18 @@ void Quarantine::onRecording(const RecordingInfo& r, const FreqRegistry& reg)
             e->strikes = 0;
             return;
         }
-        const int64_t minutes = std::min<int64_t>(maxMinutes_, (int64_t)minutes_ << std::min(e->level, 20));
-        e->untilMs = now + minutes * 60000;
-        e->strikes = 0;
-        ++e->level;
-        beginPause(*e, now);
-        logWrite("[antijam] %.4f MHz is quiet for %lld min (%d steady non-voice recordings in a row)", r.freqHz / 1e6, (long long)minutes, strikes_);
+        pauseEntry(*e, r.freqHz, now, "steady non-voice recordings in a row");
     }
+}
+
+void Quarantine::pauseEntry(Entry& e, double freqHz, int64_t now, const char* why)
+{
+    const int64_t minutes = std::min<int64_t>(maxMinutes_, (int64_t)minutes_ << std::min(e.level, 20));
+    e.untilMs = now + minutes * 60000;
+    e.strikes = 0;
+    ++e.level;
+    beginPause(e, now);
+    logWrite("[antijam] %.4f MHz is quiet for %lld min (%s)", freqHz / 1e6, (long long)minutes, why);
 }
 
 std::vector<Quarantine::Entry> Quarantine::list() const
@@ -289,6 +323,11 @@ std::string Quarantine::stateOf(const Entry& e, int64_t now) const
 // quiet minutes. The level is kept when a pause is lifted, so interference that comes back is paused longer.
 void Quarantine::maintainOne(Entry& e, int64_t now)
 {
+    if (!e.repeats.empty())
+    {
+        const int64_t cut = now - (int64_t)repeatWindowMin_ * 60000;
+        e.repeats.erase(std::remove_if(e.repeats.begin(), e.repeats.end(), [&](int64_t t) { return t < cut; }), e.repeats.end());
+    }
     if (quietMin_ > 0 && e.untilMs > now)
     {
         const int64_t ref = std::max(e.pausedMs, e.lastSkipMs);
@@ -323,7 +362,7 @@ void Quarantine::maintain(int64_t now)
     for (auto& [k, e] : items_) maintainOne(e, now);
     for (auto& z : zones_) maintainOne(z, now);
     const int64_t ttl = (int64_t)clearedTtlMin_ * 60000;
-    auto idle = [&](const Entry& e) { return e.untilMs <= now && e.strikes == 0 && e.level == 0 && (e.clearedMs == 0 || now - e.clearedMs >= ttl); };
+    auto idle = [&](const Entry& e) { return e.untilMs <= now && e.strikes == 0 && e.level == 0 && e.repeats.empty() && (e.clearedMs == 0 || now - e.clearedMs >= ttl); };
     items_.erase(std::remove_if(items_.begin(), items_.end(), [&](auto& p) { return idle(p.second); }), items_.end());
     zones_.erase(std::remove_if(zones_.begin(), zones_.end(), idle), zones_.end());
 }

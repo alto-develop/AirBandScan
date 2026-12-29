@@ -110,6 +110,9 @@ public:
     // Removes unprotected recordings older than retentionDays, then the oldest
     // ones until the total is within maxBytes. 0 disables either limit.
     int  cleanup(int retentionDays, uint64_t maxBytes = 0); // returns number removed
+    // Caps the non-voice class (Spectrum & undecoded): the oldest go first, so a flood of interference cannot push out voice or fill the disk.
+    // Voice, To review, Keep and recordings with a signal type are never removed here.
+    int  cleanupOther(int maxCount, uint64_t maxBytes);
 
     // wav_policy: removes the WAV of voice recordings that already have an MP3.
     // mp3Only: all of them; otherwise only those older than wavDays (0 = none).

@@ -85,6 +85,27 @@ int main()
     CHECK(reloaded.cleanup(2, 0) == 1);              // age limit
     CHECK(!has(reloaded, a) && has(reloaded, d));
 
+    // ---- cap for Spectrum & undecoded ----
+    {
+        RecordingStore o;
+        const fs::path od = fs::temp_directory_path() / "airbandscan_store_other_test";
+        fs::remove_all(od);
+        o.setRoot(od.string());
+        const std::string v1 = addKind(o, 9, 121.0e6, 1, 0.9), d1 = addKind(o, 9, 122.0e6, 2, 0.4);
+        std::vector<std::string> oth;
+        for (int i = 0; i < 6; ++i) oth.push_back(addKind(o, 8 - i, 123.0e6 + i * 1000, 0, 0.1));   // oth[0] oldest
+        CHECK(o.setKeep(oth[0], true));
+        std::string err;
+        CHECK(o.setSignal(oth[1], "comb_interference", "", "", "confirmed", err));
+        CHECK(o.cleanupOther(0, 0) == 0);                 // no limit
+        CHECK(o.cleanupOther(3, 0) == 3);                 // 6 -> 3 : the three oldest unprotected go, kept and labelled stay (and count)
+        CHECK(has(o, oth[0]) && has(o, oth[1]) && !has(o, oth[2]) && !has(o, oth[3]) && !has(o, oth[4]) && has(o, oth[5]));
+        CHECK(has(o, v1) && has(o, d1));                  // voice and doubtful are never touched
+        const uint64_t each = o.totalBytes() / 6;
+        CHECK(o.cleanupOther(0, each * 2) >= 1 && has(o, v1) && has(o, d1));
+        fs::remove_all(od);
+    }
+
     // ---- human signal annotation (dataset flow) ----
     {
         std::string err;

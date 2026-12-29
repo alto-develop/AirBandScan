@@ -46,6 +46,7 @@ public:
         int64_t changedMs = 0;  // last change of `state`
         int64_t clearedMs = 0;  // pause lifted early because the frequency went quiet (0 = not cleared)
         int64_t decayedMs = 0;  // last time the level / strikes were reduced
+        std::vector<int64_t> repeats;   // arrival times of recent non-voice recordings (quarantine_repeat_count)
         std::string state;      // filled by list(): ACTIVE (strikes, no pause yet), PAUSED, CLEARED, WATCH (level > 0, observed), NORMAL
     };
 
@@ -82,6 +83,7 @@ private:
     void maintainOne(Entry& e, int64_t now);
     std::string stateOf(const Entry& e, int64_t now) const;
     static void beginPause(Entry& e, int64_t now);
+    void pauseEntry(Entry& e, double freqHz, int64_t now, const char* why);   // mtx_ held
     void zoneStrike(double f, int weight, int64_t now);
     void mergeSkirt(double centre, int64_t now);
     bool voiceInSpan(double lo, double hi, int64_t now) const;
@@ -96,7 +98,7 @@ private:
     std::map<std::string, int64_t> coinc_;   // receiver -> last time two ghosts opened together
     int voiceGuardH_ = 6;
     std::vector<std::pair<int64_t, int64_t>> voice_;   // (kHz, last voice time)
-    int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480, quietMin_ = 0, decayMin_ = 0, clearedTtlMin_ = 10;
+    int strikes_ = 3, minutes_ = 30, maxMinutes_ = 480, quietMin_ = 0, decayMin_ = 0, clearedTtlMin_ = 10, repeatCount_ = 0, repeatWindowMin_ = 10;
     int64_t lastMaintainMs_ = 0;
     double maxDurationS_ = 120;
     std::vector<std::pair<int64_t, Entry>> items_;

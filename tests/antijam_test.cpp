@@ -329,6 +329,39 @@ int main()
             q.onRecording(v, reg);
             CHECK(levelOf(q, 120.6) <= 0);
         }
+        {   // repeat rule: pulsed (never "steady") non-voice recordings pause the frequency; off by default
+            auto pulsed = [](double mhz) { RecordingInfo r; r.freqHz = mhz * 1e6; r.steadyFrac = 0.3; r.vadFrac = 0; r.durationMs = 2000; return r; };
+            Quarantine off; off.configure(c);
+            for (int i = 0; i < 20; ++i) off.onRecording(pulsed(122.6083), reg);
+            CHECK(!off.blocked(122.6083e6));
+            Config rc = c; rc.quarantineRepeatCount = 6; rc.quarantineRepeatWindowMin = 10;
+            {
+                Quarantine q; q.configure(rc);
+                for (int i = 0; i < 5; ++i) { q.onRecording(pulsed(122.6083), reg); adv(q, 1); }
+                CHECK(!q.blocked(122.6083e6));
+                q.onRecording(pulsed(122.6083), reg);
+                CHECK(q.blocked(122.6083e6));
+            }
+            {   // spread beyond the window: never reaches the count
+                Quarantine q; q.configure(rc);
+                for (int i = 0; i < 12; ++i) { q.onRecording(pulsed(122.7), reg); adv(q, 3); }
+                CHECK(!q.blocked(122.7e6));
+            }
+            {   // doubtful / voice recordings reset the count
+                Quarantine q; q.configure(rc);
+                for (int i = 0; i < 5; ++i) q.onRecording(pulsed(122.8), reg);
+                RecordingInfo d = pulsed(122.8); d.doubtful = true; q.onRecording(d, reg);
+                q.onRecording(pulsed(122.8), reg);
+                CHECK(!q.blocked(122.8e6));
+            }
+            {   // voice heard lately: never paused by the repeat rule
+                Config gc = rc; gc.quarantineVoiceGuardH = 6;
+                Quarantine q; q.configure(gc);
+                RecordingInfo v = pulsed(122.9); v.voice = true; v.vadFrac = 0.5; q.onRecording(v, reg);
+                for (int i = 0; i < 10; ++i) q.onRecording(pulsed(122.9), reg);
+                CHECK(!q.blocked(122.9e6));
+            }
+        }
         Quarantine::setClockForTest(nullptr);
     }
 

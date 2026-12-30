@@ -334,11 +334,14 @@ bool FreqRegistry::findIn(double hz, FreqEntry& out, const std::vector<std::stri
     double bestD = 0;
     for (auto& [name, v] : lists_)
     {
-        if (act ? !isIn(*act, name) : !isActive(name)) continue;
+        // A list that is not active for this receiver still contributes its `ignore` entries: "Ignore" in the UI must
+        // work on every receiver, also when it has its own `active_lists` (e.g. only `airports`).
+        const bool listed = act ? isIn(*act, name) : isActive(name);
         auto lo = std::lower_bound(v.begin(), v.end(), hz - kFreqMatchHz,
                                    [](const FreqEntry& e, double x) { return e.freqHz < x; });
         for (auto it = lo; it != v.end() && it->freqHz <= hz + kFreqMatchHz; ++it)
         {
+            if (!listed && it->rule != "ignore") continue;
             double d = std::fabs(it->freqHz - hz);
             if (!found || d < bestD - 1.0 || (std::fabs(d - bestD) <= 1.0 && rank(it->rule) < rank(out.rule)))
             {

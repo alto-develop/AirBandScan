@@ -764,6 +764,10 @@ The SSTV and LRPT decoders are written for AirBandScan. The Meteor link paramete
 PNG output uses [stb_image_write](https://github.com/nothings/stb) (public domain).
 Docker support was contributed by [Ameer Dawood](https://github.com/ameer1234567890).
 
+## Roadmap
+
+Done, next, candidate and blocked items are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ## Dataset capture (off by default)
 
 Per receiver `dataset_capture = 1` saves short IQ clips (`dataset_clip_s`, 1-10 s, default 4; window `dataset_window_khz`, 10-150 kHz, default 25 -> 32 kHz IQ) of
